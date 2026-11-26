@@ -145,10 +145,27 @@ func (t *SendFileTool) Execute(ctx context.Context, args map[string]any) *ToolRe
 	return MediaResult(fmt.Sprintf("File %q sent to user", filename), []string{ref}).WithResponseHandled()
 }
 
+// zipContainerExts lists formats whose bytes are a plain ZIP container.
+// For them magic-byte detection reports application/zip and clients rename
+// the file to *.zip, so the extension must win.
+var zipContainerExts = map[string]bool{
+	".pptx": true, ".pptm": true, ".potx": true, ".ppsx": true,
+	".docx": true, ".docm": true, ".dotx": true,
+	".xlsx": true, ".xlsm": true, ".xltx": true,
+	".odt": true, ".ods": true, ".odp": true, ".odg": true,
+	".epub": true, ".jar": true, ".apk": true, ".vsdx": true,
+}
+
 // detectMediaType determines the MIME type of a file.
-// Uses magic-bytes detection (h2non/filetype) first, then falls back to
-// extension-based lookup via mime.TypeByExtension.
+// For ZIP-container formats the extension decides, otherwise magic-bytes
+// detection (h2non/filetype) comes first, then mime.TypeByExtension.
 func detectMediaType(path string) string {
+	if ext := strings.ToLower(filepath.Ext(path)); zipContainerExts[ext] {
+		if t := mime.TypeByExtension(ext); t != "" {
+			return t
+		}
+	}
+
 	kind, err := filetype.MatchFile(path)
 	if err == nil && kind != filetype.Unknown {
 		return kind.MIME.Value
