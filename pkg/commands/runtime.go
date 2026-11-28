@@ -3,6 +3,7 @@ package commands
 import (
 	"context"
 
+	"github.com/sipeed/picoclaw/pkg/checkpoint"
 	"github.com/sipeed/picoclaw/pkg/config"
 )
 
@@ -63,5 +64,7 @@ type Runtime struct {
 	SwitchChannel      func(value string) error
 	ClearHistory       func() error
 	ReloadConfig       func() error
-	StopActiveTurn     func() (StopResult, error)
+	// Checkpoints is the file snapshot store used by the /restore command.
+	Checkpoints    *checkpoint.Store
+	StopActiveTurn func() (StopResult, error)
 }

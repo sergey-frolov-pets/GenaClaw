@@ -20,6 +20,7 @@ func BuiltinDefinitions() []Definition {
 		subagentsCommand(),
 		reloadCommand(),
 		approveCommand(),
+		restoreCommand(),
 		denyCommand(),
 	}
 }

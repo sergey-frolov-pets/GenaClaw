@@ -45,12 +45,14 @@ type AgentInstance struct {
 	turnStamps                *turnStampStore
 	ContextBuilder            *ContextBuilder
 	Tools                     *tools.ToolRegistry
-	Definition                AgentContextDefinition
-	Subagents                 *config.SubagentsConfig
-	SkillsFilter              []string
-	MCPServerAllowlist        map[string]struct{}
-	Candidates                []providers.FallbackCandidate
-	ImageCandidates           []providers.FallbackCandidate
+	// Checkpoints stores file snapshots and backs the /restore command.
+	Checkpoints        *checkpoint.Store
+	Definition         AgentContextDefinition
+	Subagents          *config.SubagentsConfig
+	SkillsFilter       []string
+	MCPServerAllowlist map[string]struct{}
+	Candidates         []providers.FallbackCandidate
+	ImageCandidates    []providers.FallbackCandidate
 
 	// Router is non-nil when model routing is configured and the light model
 	// was successfully resolved. It scores each incoming message and decides
@@ -368,6 +370,7 @@ func NewAgentInstance(
 		turnStamps:                stamps,
 		ContextBuilder:            contextBuilder,
 		Tools:                     toolsRegistry,
+		Checkpoints:               cpStore,
 		Definition:                definition,
 		Subagents:                 subagents,
 		SkillsFilter:              skillsFilter,

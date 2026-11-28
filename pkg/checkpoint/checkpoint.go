@@ -148,7 +148,8 @@ func (s *Store) List(limit int) ([]Entry, error) {
 	return entries, nil
 }
 
-// Get returns a snapshot entry by ID (exact match or unique prefix).
+// Get returns a snapshot entry by ID. Besides the exact ID it accepts a unique
+// prefix or a unique suffix, so the short random tail shown by /restore works.
 func (s *Store) Get(id string) (Entry, error) {
 	entries, err := s.List(0)
 	if err != nil {
@@ -159,7 +160,7 @@ func (s *Store) Get(id string) (Entry, error) {
 		if e.ID == id {
 			return e, nil
 		}
-		if strings.HasPrefix(e.ID, id) {
+		if strings.HasPrefix(e.ID, id) || strings.HasSuffix(e.ID, id) {
 			matches = append(matches, e)
 		}
 	}
