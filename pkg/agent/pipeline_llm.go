@@ -610,6 +610,35 @@ func (p *Pipeline) CallLLM(
 	// No-tool-call path: steering check and direct response
 	if len(exec.response.ToolCalls) == 0 || exec.gracefulTerminal {
 		responseContent := exec.response.Content
+		if strings.TrimSpace(responseContent) == "" && !exec.gracefulTerminal && !exec.abortedByHardAbort && !exec.abortedByHook &&
+			(exec.streamingPublisher == nil || !exec.streamingPublisher.Published()) {
+			// The model closed the turn with empty text and no tool calls. Left
+			// alone this reaches the channel as nothing at all — the user sees
+			// silence after a tool run. Ask up to emptyAnswerMaxRetries more
+			// times with tool definitions withheld, then fall back to an honest
+			// service message for live conversations.
+			if retried, ok := p.retryEmptyAnswer(ctx, turnCtx, ts, exec); ok {
+				responseContent = retried
+			} else if emptyAnswerFallbackAllowed(ts) {
+				responseContent = emptyAnswerFallback
+				al.emitEvent(
+					runtimeevents.KindAgentError,
+					ts.eventMeta("runTurn", "turn.empty_answer"),
+					ErrorPayload{
+						Stage:   "llm",
+						Message: "empty answer after retries; service fallback sent",
+					},
+				)
+				logger.WarnCF("agent", "Empty LLM answer after retries, sending fallback", map[string]any{
+					"agent_id":  ts.agent.ID,
+					"iteration": iteration,
+					"channel":   ts.channel,
+					"sender_id": ts.opts.SenderID,
+					"model":     exec.llmModel,
+					"retries":   emptyAnswerMaxRetries,
+				})
+			}
+		}
 		if responseContent == "" && exec.response.ReasoningContent != "" && ts.channel != "pico" {
 			responseContent = exec.response.ReasoningContent
 		}
@@ -867,4 +896,87 @@ func transientLLMRetryReason(err error) (string, bool) {
 	}
 
 	return "", false
+}
+
+// Empty-answer recovery. A turn that ends without text (usually right after a
+// tool run) is indistinguishable from a hang for the user, so CallLLM asks the
+// model again a limited number of times, withholding tools, and only then
+// degrades to an explicit service line in live conversations.
+const (
+	emptyAnswerMaxRetries = 2
+	emptyAnswerFallback   = "Не смог сформулировать ответ: модель вернула пустой ответ. " +
+		"Попробуй переформулировать запрос или уточнить, что показать."
+)
+
+func emptyAnswerRetryPrompt(attempt int) string {
+	if attempt <= 1 {
+		return "Твой предыдущий ответ был пустым. Напиши пользователю итог текстом, без вызова инструментов."
+	}
+	return "Ответ всё ещё пустой. Это повторный запрос: напиши пользователю короткий итог текстом, " +
+		"инструменты вызывать нельзя."
+}
+
+// retryEmptyAnswer re-asks the active provider for a text-only answer.
+// It returns the non-empty content and true on success.
+func (p *Pipeline) retryEmptyAnswer(
+	ctx context.Context,
+	turnCtx context.Context,
+	ts *turnState,
+	exec *turnExecution,
+) (string, bool) {
+	if exec == nil || exec.activeProvider == nil {
+		return "", false
+	}
+	for attempt := 1; attempt <= emptyAnswerMaxRetries; attempt++ {
+		msgs := append([]providers.Message(nil), exec.callMessages...)
+		msgs = append(msgs, providers.Message{Role: "user", Content: emptyAnswerRetryPrompt(attempt)})
+
+		resp, err := exec.activeProvider.Chat(turnCtx, msgs, nil, exec.llmModel, exec.llmOpts)
+		if err != nil {
+			logger.WarnCF("agent", "Empty-answer retry failed", map[string]any{
+				"agent_id": ts.agent.ID,
+				"attempt":  attempt,
+				"model":    exec.llmModel,
+				"error":    err.Error(),
+			})
+			if ts.hardAbortRequested() {
+				return "", false
+			}
+			continue
+		}
+		if resp == nil {
+			continue
+		}
+		content := strings.TrimSpace(resp.Content)
+		logger.InfoCF("agent", "Empty-answer retry", map[string]any{
+			"agent_id":      ts.agent.ID,
+			"attempt":       attempt,
+			"content_chars": len(content),
+		})
+		if content == "" {
+			continue
+		}
+		if resp.Usage != nil {
+			ts.SetLastUsage(resp.Usage)
+		}
+		ts.SetLastFinishReason(resp.FinishReason)
+		return content, true
+	}
+	return "", false
+}
+
+// emptyAnswerFallbackAllowed reports whether a human is waiting for the answer.
+// Scheduled and internal turns must stay silent instead of reporting a defect.
+func emptyAnswerFallbackAllowed(ts *turnState) bool {
+	if ts == nil || ts.opts.NoHistory {
+		return false
+	}
+	if constants.IsInternalChannel(ts.channel) {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(ts.opts.SenderID)) {
+	case "", "cron", "heartbeat", "system", "scheduler":
+		return false
+	}
+	return true
 }
