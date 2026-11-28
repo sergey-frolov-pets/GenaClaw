@@ -135,6 +135,12 @@ func TestShellTool_WorkingDir(t *testing.T) {
 	}
 }
 
+// guardRefused reports whether the safety guard refused a command: either a
+// hard block or a pending approval request (ask classes).
+func guardRefused(text string) bool {
+	return strings.Contains(text, "blocked") || strings.Contains(text, "requires approval")
+}
+
 // TestShellTool_DangerousCommand verifies safety guard blocks dangerous commands
 func TestShellTool_DangerousCommand(t *testing.T) {
 	tool, err := NewExecTool("", false)
@@ -155,8 +161,8 @@ func TestShellTool_DangerousCommand(t *testing.T) {
 		t.Errorf("Expected dangerous command to be blocked (IsError=true)")
 	}
 
-	if !strings.Contains(result.ForLLM, "blocked") && !strings.Contains(result.ForUser, "blocked") {
-		t.Errorf("Expected 'blocked' message, got ForLLM: %s, ForUser: %s", result.ForLLM, result.ForUser)
+	if !guardRefused(result.ForLLM) && !guardRefused(result.ForUser) {
+		t.Errorf("Expected guard refusal, got ForLLM: %s, ForUser: %s", result.ForLLM, result.ForUser)
 	}
 }
 
@@ -177,8 +183,8 @@ func TestShellTool_DangerousCommand_KillBlocked(t *testing.T) {
 			t.Errorf("expected %q to be blocked", cmd)
 			continue
 		}
-		if !strings.Contains(result.ForLLM, "blocked") && !strings.Contains(result.ForUser, "blocked") {
-			t.Errorf("expected blocked message for %q, got ForLLM: %s, ForUser: %s",
+		if !guardRefused(result.ForLLM) && !guardRefused(result.ForUser) {
+			t.Errorf("expected guard refusal for %q, got ForLLM: %s, ForUser: %s",
 				cmd, result.ForLLM, result.ForUser)
 		}
 	}
@@ -186,7 +192,7 @@ func TestShellTool_DangerousCommand_KillBlocked(t *testing.T) {
 	// Targeted kill must not be rejected by the guard. The process does not
 	// exist, so the command itself fails — but it must not be *blocked*.
 	result := tool.Execute(ctx, map[string]any{"action": "run", "command": "kill 12345"})
-	if strings.Contains(result.ForLLM, "blocked") || strings.Contains(result.ForUser, "blocked") {
+	if guardRefused(result.ForLLM) || guardRefused(result.ForUser) {
 		t.Errorf("targeted kill should not be blocked, got ForLLM: %s", result.ForLLM)
 	}
 }
@@ -237,7 +243,7 @@ func TestShellTool_GuardStillBlocksDangerous(t *testing.T) {
 		"shutdown -h now",
 		// deliberate blocks, kept after the guard review:
 		"chmod 4755 scripts/restart_gateway.sh",
-		// destructive pushes stay blocked (plain `git push` is allowed now,
+		// destructive pushes need approval (plain `git push` is allowed now,
 		// see TestShellTool_GuardGitPush)
 		"git push --force origin main",
 		"git push -f origin main",
@@ -250,8 +256,8 @@ func TestShellTool_GuardStillBlocksDangerous(t *testing.T) {
 	}
 	for _, cmd := range blocked {
 		r := tool.Execute(context.Background(), map[string]any{"action": "run", "command": cmd})
-		if !strings.Contains(r.ForLLM, "blocked") && !strings.Contains(r.ForUser, "blocked") {
-			t.Errorf("guard must block %q, got: %s", cmd, r.ForLLM)
+		if !guardRefused(r.ForLLM) && !guardRefused(r.ForUser) {
+			t.Errorf("guard must refuse %q, got: %s", cmd, r.ForLLM)
 		}
 	}
 }

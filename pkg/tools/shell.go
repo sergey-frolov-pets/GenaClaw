@@ -19,6 +19,7 @@ import (
 
 	"github.com/creack/pty"
 
+	"github.com/sipeed/picoclaw/pkg/approvals"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/constants"
 	"github.com/sipeed/picoclaw/pkg/isolation"
@@ -47,13 +48,16 @@ type ExecTool struct {
 	restrictToWorkspace bool
 	allowRemote         bool
 	sessionManager      *SessionManager
+	// commandClasses maps a command class to its policy. When classGuardEnabled
+	// is false the whole class layer is skipped and only the legacy regex deny
+	// list applies.
+	commandClasses    map[string]ClassPolicy
+	classGuardEnabled bool
+	approvals         *approvals.Store
 }
 
 var (
 	defaultDenyPatterns = []*regexp.Regexp{
-		regexp.MustCompile(`\brm\s+-[rf]{1,2}\b`),
-		regexp.MustCompile(`\bdel\s+/[fq]\b`),
-		regexp.MustCompile(`\brmdir\s+/s\b`),
 		// Match disk wiping commands (must be followed by space/args)
 		regexp.MustCompile(
 			`(^|[^-\w])\b(format|mkfs(\.\w+)?|diskpart)\b\s`,
@@ -71,21 +75,12 @@ var (
 		// closed. Network fetches inside a substitution stay blocked outright.
 		regexp.MustCompile(`\|\s*sh\b`),
 		regexp.MustCompile(`\|\s*bash\b`),
-		regexp.MustCompile(`;\s*rm\s+-[rf]`),
-		regexp.MustCompile(`&&\s*rm\s+-[rf]`),
-		regexp.MustCompile(`\|\|\s*rm\s+-[rf]`),
-		regexp.MustCompile(`<<\s*EOF`),
 		regexp.MustCompile(`\$\(\s*curl\s+`),
 		regexp.MustCompile(`\$\(\s*wget\s+`),
 		regexp.MustCompile(`\bsudo\b`),
 		// Plain modes (755/644) are everyday work; setuid/setgid and +s/+w stay blocked.
 		regexp.MustCompile(`\bchmod\s+([1-7][0-7]{3}|[ugoa]*\+[sw])\b`),
 		regexp.MustCompile(`\bchown\b`),
-		regexp.MustCompile(`\bpkill\b`),
-		regexp.MustCompile(`\bkillall\b`),
-		// Narrowed: only signalling every process is blocked; targeted PID signals
-		// are needed by our own restart scripts.
-		regexp.MustCompile(`\bkill\s+(-[0-9]+\s+)?-1\b`),
 		regexp.MustCompile(`\bcurl\b.*\|\s*(sh|bash)`),
 		regexp.MustCompile(`\bwget\b.*\|\s*(sh|bash)`),
 		regexp.MustCompile(`\bnpm\s+install\s+-g\b`),
@@ -95,12 +90,6 @@ var (
 		regexp.MustCompile(`\bdnf\s+(install|remove)\b`),
 		regexp.MustCompile(`\bdocker\s+run\b`),
 		regexp.MustCompile(`\bdocker\s+exec\b`),
-		// Pushes are ordinary work now (scripts/git_sync.sh does them), so only
-		// the destructive variants stay blocked: force / force-with-lease,
-		// mirror, delete, --all, and refspecs forced with a leading "+".
-		regexp.MustCompile(`\bgit\s+push\b[^|;&]*\s(--force(-with-lease)?|--mirror|--delete|--all|-f)\b`),
-		regexp.MustCompile(`\bgit\s+push\b[^|;&]*\s\+`),
-		regexp.MustCompile(`\bgit\s+force\b`),
 		regexp.MustCompile(`\bssh\b.*@`),
 		regexp.MustCompile(`\beval\b`),
 		// `source file` no longer sits here: sourcing is allowed for scripts
@@ -160,6 +149,8 @@ func NewExecToolWithConfig(
 	customAllowPatterns := make([]*regexp.Regexp, 0)
 	var allowedPathPatterns []*regexp.Regexp
 	allowRemote := true
+	classGuardEnabled := true
+	commandClasses := defaultClassPolicies()
 	if len(allowPaths) > 0 {
 		allowedPathPatterns = allowPaths[0]
 	}
@@ -168,6 +159,7 @@ func NewExecToolWithConfig(
 		execConfig := cfg.Tools.Exec
 		enableDenyPatterns := execConfig.EnableDenyPatterns
 		allowRemote = execConfig.AllowRemote
+		classGuardEnabled = enableDenyPatterns
 		if enableDenyPatterns {
 			denyPatterns = append(denyPatterns, defaultDenyPatterns...)
 			if runtime.GOOS == "windows" {
@@ -209,6 +201,32 @@ func NewExecToolWithConfig(
 		timeout = time.Duration(cfg.Tools.Exec.TimeoutSeconds) * time.Second
 	}
 
+	// Per-class policy overrides from `tools.exec.command_classes`.
+	if cfg != nil {
+		for name, raw := range cfg.Tools.Exec.CommandClasses {
+			key := strings.ToLower(strings.TrimSpace(name))
+			if key == "" {
+				continue
+			}
+			policy, ok := ParseClassPolicy(raw)
+			if !ok {
+				logger.WarnCF("tools", "unknown command class policy, keeping default", map[string]any{
+					"class":  key,
+					"policy": raw,
+				})
+				continue
+			}
+			if _, known := commandClasses[key]; !known {
+				logger.WarnCF("tools", "unknown command class, override ignored", map[string]any{
+					"class":  key,
+					"policy": raw,
+				})
+				continue
+			}
+			commandClasses[key] = policy
+		}
+	}
+
 	return &ExecTool{
 		workingDir:          workingDir,
 		timeout:             timeout,
@@ -220,6 +238,9 @@ func NewExecToolWithConfig(
 		restrictToWorkspace: restrict,
 		allowRemote:         allowRemote,
 		sessionManager:      getSessionManager(),
+		commandClasses:      commandClasses,
+		classGuardEnabled:   classGuardEnabled,
+		approvals:           approvals.DefaultStore(),
 	}, nil
 }
 
@@ -1170,6 +1191,17 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 	}
 
 	if !explicitlyAllowed {
+		// Command classes come first: they decide block / ask (one-shot user
+		// approval) / allow. An ask class with a live approval exempts the
+		// command from the legacy deny list for this single call.
+		if msg, exempt := t.checkClassPolicy(cmd); msg != "" {
+			return msg
+		} else if exempt {
+			explicitlyAllowed = true
+		}
+	}
+
+	if !explicitlyAllowed {
 		for _, pattern := range t.denyPatterns {
 			if pattern.MatchString(lower) {
 				return "Command blocked by safety guard (dangerous pattern detected)"
@@ -1179,7 +1211,7 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		// instead of a blanket regex: each body must pass the same deny list.
 		// Skipped when deny patterns are disabled in config.
 		if len(t.denyPatterns) > 0 {
-			if msg := checkInlineCommands(lower, t.denyPatterns); msg != "" {
+			if msg := checkInlineCommands(lower, t.inlineGuardPatterns()); msg != "" {
 				return msg
 			}
 		}
