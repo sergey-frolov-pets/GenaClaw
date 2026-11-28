@@ -1153,9 +1153,22 @@ func (c ReadFileToolConfig) EffectiveMode() string {
 	}
 }
 
+// CheckpointsConfig controls automatic snapshots of files before the file
+// tools (write_file/edit_file/append_file) change them.
+type CheckpointsConfig struct {
+	ToolConfig `yaml:"-" envPrefix:"PICOCLAW_TOOLS_CHECKPOINTS_"`
+	// Dir defaults to <picoclaw home>/checkpoints.
+	Dir string `json:"dir" yaml:"-" env:"PICOCLAW_TOOLS_CHECKPOINTS_DIR"`
+	// MaxCount is how many snapshots to keep (default 300).
+	MaxCount int `json:"max_count" yaml:"-" env:"PICOCLAW_TOOLS_CHECKPOINTS_MAX_COUNT"`
+	// MaxAgeDays drops snapshots older than this (default 14).
+	MaxAgeDays int `json:"max_age_days" yaml:"-" env:"PICOCLAW_TOOLS_CHECKPOINTS_MAX_AGE_DAYS"`
+}
+
 type ToolsConfig struct {
-	AllowReadPaths  []string `json:"allow_read_paths"  yaml:"-" env:"PICOCLAW_TOOLS_ALLOW_READ_PATHS"`
-	AllowWritePaths []string `json:"allow_write_paths" yaml:"-" env:"PICOCLAW_TOOLS_ALLOW_WRITE_PATHS"`
+	AllowReadPaths  []string          `json:"allow_read_paths"  yaml:"-" env:"PICOCLAW_TOOLS_ALLOW_READ_PATHS"`
+	AllowWritePaths []string          `json:"allow_write_paths" yaml:"-" env:"PICOCLAW_TOOLS_ALLOW_WRITE_PATHS"`
+	Checkpoints     CheckpointsConfig `json:"checkpoints" yaml:"-" envPrefix:"PICOCLAW_TOOLS_CHECKPOINTS_"`
 	// FilterSensitiveData controls whether to filter sensitive values (API keys,
 	// tokens, secrets) from tool results before sending to the LLM.
 	// Default: true (enabled)

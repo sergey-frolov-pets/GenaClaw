@@ -321,6 +321,11 @@ func DefaultConfig() *Config {
 		Tools: ToolsConfig{
 			FilterSensitiveData: true,
 			FilterMinLength:     8,
+			Checkpoints: CheckpointsConfig{
+				ToolConfig: ToolConfig{Enabled: true},
+				MaxCount:   300,
+				MaxAgeDays: 14,
+			},
 			MediaCleanup: MediaCleanupConfig{
 				ToolConfig: ToolConfig{
 					Enabled: true,

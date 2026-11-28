@@ -8,7 +8,9 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/sipeed/picoclaw/pkg/checkpoint"
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/isolation"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -116,6 +118,7 @@ func NewAgentInstance(
 	// Compile path whitelist patterns from config.
 	allowReadPaths := buildAllowReadPatterns(cfg)
 	allowWritePaths := compilePatterns(cfg.Tools.AllowWritePaths)
+	cpStore := buildCheckpointStore(cfg)
 	agentToolAllowlist := resolveAgentToolAllowlist(definition)
 	agentMCPServerAllowlist := resolveAgentMCPServerAllowlist(definition)
 
@@ -132,10 +135,12 @@ func NewAgentInstance(
 		}
 	}
 	if cfg.Tools.IsToolEnabled("edit_file") {
-		toolsRegistry.Register(tools.NewEditFileTool(workspace, restrict, allowWritePaths))
+		toolsRegistry.Register(tools.WrapWithCheckpoints(
+			tools.NewEditFileTool(workspace, restrict, allowWritePaths), workspace, cpStore))
 	}
 	if cfg.Tools.IsToolEnabled("append_file") {
-		toolsRegistry.Register(tools.NewAppendFileTool(workspace, restrict, allowWritePaths))
+		toolsRegistry.Register(tools.WrapWithCheckpoints(
+			tools.NewAppendFileTool(workspace, restrict, allowWritePaths), workspace, cpStore))
 	}
 	// Build write_file's copy from the registered editors so it steers the agent
 	// to edit_file/append_file only when those tools are actually available.
@@ -149,7 +154,7 @@ func NewAgentInstance(
 			altTools = append(altTools, "edit_file")
 		}
 		writeTool.SetAlternativeTools(altTools)
-		toolsRegistry.Register(writeTool)
+		toolsRegistry.Register(tools.WrapWithCheckpoints(writeTool, workspace, cpStore))
 	}
 	if cfg.Tools.IsToolEnabled("list_dir") {
 		toolsRegistry.Register(tools.NewListDirTool(workspace, readRestrict, allowReadPaths))
@@ -821,4 +826,16 @@ func expandHome(path string) string {
 		return home
 	}
 	return path
+}
+
+// buildCheckpointStore returns the snapshot store for file tools, or nil when
+// checkpoints are disabled in the config.
+func buildCheckpointStore(cfg *config.Config) *checkpoint.Store {
+	if cfg == nil || !cfg.Tools.Checkpoints.Enabled {
+		return nil
+	}
+	cpc := cfg.Tools.Checkpoints
+	store := checkpoint.NewStore(expandHome(cpc.Dir))
+	maxAge := time.Duration(cpc.MaxAgeDays) * 24 * time.Hour
+	return store.WithLimits(cpc.MaxCount, maxAge)
 }
