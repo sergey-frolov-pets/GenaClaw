@@ -1389,7 +1389,16 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 		return
 	}
 
-	if strings.TrimSpace(content) == "" && len(media) == 0 {
+	files, err := parseFileAttachments(msg.Payload["attachments"])
+	if err != nil {
+		errMsg := newErrorWithPayload("invalid_attachment", err.Error(), map[string]any{
+			"request_id": msg.ID,
+		})
+		pc.writeJSON(errMsg)
+		return
+	}
+
+	if strings.TrimSpace(content) == "" && len(media) == 0 && len(files) == 0 {
 		errMsg := newErrorWithPayload("empty_content", "message content is empty", map[string]any{
 			"request_id": msg.ID,
 		})
@@ -1404,6 +1413,28 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 
 	chatID := "pico:" + sessionID
 	senderID := "pico-user"
+
+	if len(files) > 0 {
+		scope := channels.BuildMediaScope("pico", chatID, msg.ID)
+		refs, hints, storeErr := c.storeUploadedFiles(files, scope)
+		if storeErr != nil {
+			errMsg := newErrorWithPayload("invalid_attachment", storeErr.Error(), map[string]any{
+				"request_id": msg.ID,
+			})
+			pc.writeJSON(errMsg)
+			return
+		}
+		media = append(media, refs...)
+		content = appendUploadHints(content, hints)
+	}
+
+	if strings.TrimSpace(content) == "" && len(media) == 0 {
+		errMsg := newErrorWithPayload("invalid_attachment", "no attachment could be stored", map[string]any{
+			"request_id": msg.ID,
+		})
+		pc.writeJSON(errMsg)
+		return
+	}
 
 	metadata := map[string]string{
 		"platform":   "pico",
