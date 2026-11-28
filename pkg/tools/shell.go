@@ -1191,7 +1191,16 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 	}
 
 	if !explicitlyAllowed {
-		// Command classes come first: they decide block / ask (one-shot user
+		// Inline commands (`$(...)`, backticks, `${...}`) are verified by
+		// parsing before the class policy runs. Approval ids cannot reach
+		// inside a substitution, so an ask class there must block outright
+		// instead of handing the user a one-shot approval.
+		if t.classGuardEnabled || len(t.denyPatterns) > 0 {
+			if msg := checkInlineCommands(lower, t.inlineGuardPatterns()); msg != "" {
+				return msg
+			}
+		}
+		// Command classes come next: they decide block / ask (one-shot user
 		// approval) / allow. An ask class with a live approval exempts the
 		// command from the legacy deny list for this single call.
 		if msg, exempt := t.checkClassPolicy(cmd); msg != "" {
@@ -1205,14 +1214,6 @@ func (t *ExecTool) guardCommand(command, cwd string) string {
 		for _, pattern := range t.denyPatterns {
 			if pattern.MatchString(lower) {
 				return "Command blocked by safety guard (dangerous pattern detected)"
-			}
-		}
-		// Inline commands (`$(...)`, backticks, `${...}`) are verified by parsing
-		// instead of a blanket regex: each body must pass the same deny list.
-		// Skipped when deny patterns are disabled in config.
-		if len(t.denyPatterns) > 0 {
-			if msg := checkInlineCommands(lower, t.inlineGuardPatterns()); msg != "" {
-				return msg
 			}
 		}
 		// Sourcing is allowed for scripts inside the workspace only.

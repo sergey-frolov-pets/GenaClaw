@@ -262,6 +262,38 @@ func TestShellTool_GuardStillBlocksDangerous(t *testing.T) {
 	}
 }
 
+// TestShellTool_AskClassInsideSubstitutionBlocks verifies that an ask class
+// (fs-delete, process-kill, …) found inside $(...) or backticks blocks the
+// command instead of issuing a one-shot approval id: the user approves the
+// literal text they see, and a nested body is not that text.
+func TestShellTool_AskClassInsideSubstitutionBlocks(t *testing.T) {
+	tool, err := NewExecTool("", false)
+	if err != nil {
+		t.Fatalf("unable to configure exec tool: %s", err)
+	}
+
+	nested := []string{
+		`echo "$(rm -f /tmp/picoclaw-guard-probe)"`,
+		"echo \"`rm -f /tmp/picoclaw-guard-probe`\"",
+	}
+	for _, cmd := range nested {
+		r := tool.Execute(context.Background(), map[string]any{"action": "run", "command": cmd})
+		text := r.ForLLM + " " + r.ForUser
+		if !strings.Contains(text, "blocked") {
+			t.Errorf("ask class inside substitution must be blocked, got: %s", text)
+		}
+		if strings.Contains(text, "requires approval") {
+			t.Errorf("ask class inside substitution must not offer an approval id, got: %s", text)
+		}
+	}
+
+	// A plain (non-nested) ask class still goes through the approval flow.
+	r := tool.Execute(context.Background(), map[string]any{"action": "run", "command": "rm -f /tmp/picoclaw-guard-probe"})
+	if !strings.Contains(r.ForLLM+r.ForUser, "requires approval") {
+		t.Errorf("plain fs-delete must ask for approval, got: %s", r.ForLLM)
+	}
+}
+
 // TestShellTool_MissingCommand verifies error handling for missing command
 func TestShellTool_MissingCommand(t *testing.T) {
 	tool, err := NewExecTool("", false)
