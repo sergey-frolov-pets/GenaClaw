@@ -1663,6 +1663,17 @@ func (m *Manager) sendWithRetry(
 			return msgIDs, true
 		}
 
+		// Deferred delivery: the channel queued the frame for the next
+		// reconnect (pico replay buffer). Nothing to retry, nothing lost.
+		if errors.Is(lastErr, ErrDeliveryDeferred) {
+			logger.DebugCF("channels", "Delivery deferred to reconnect", map[string]any{
+				"channel": name,
+				"chat_id": outboundMessageChatID(msg),
+			})
+			m.publishOutboundSent(name, msg, msgIDs)
+			return msgIDs, true
+		}
+
 		// Permanent failures — don't retry
 		if errors.Is(lastErr, ErrNotRunning) || errors.Is(lastErr, ErrSendFailed) {
 			break

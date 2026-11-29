@@ -124,6 +124,11 @@ const (
 	replayMaxFrames = 200
 	replayMaxBytes  = 2 << 20 // 2 MiB per session
 	replayTTL       = 6 * time.Hour
+	// replaySkewToleranceMs bounds how far a client cursor may run ahead of the
+	// server clock before it is ignored. Client clocks drift (and mobile devices
+	// can be minutes off); a future cursor would otherwise filter out every
+	// buffered frame and make a delivered answer look lost.
+	replaySkewToleranceMs int64 = 60_000
 )
 
 type replayFrame struct {
@@ -219,6 +224,12 @@ func (c *PicoChannel) replaySince(sessionID string, since int64, limit int) ([]P
 	buf := c.replay[sessionID]
 	if buf == nil {
 		return []PicoMessage{}, 0
+	}
+
+	// A cursor ahead of the server clock is a client clock skew, not a real
+	// position: fall back to "everything buffered".
+	if since > 0 && since > time.Now().UnixMilli()+replaySkewToleranceMs {
+		since = 0
 	}
 
 	frames := make([]PicoMessage, 0, limit)
@@ -1150,7 +1161,8 @@ func (c *PicoChannel) broadcastToSession(chatID string, msg PicoMessage) error {
 	c.recordReplay(sessionID, msg)
 
 	var sent bool
-	for _, pc := range c.sessionConnectionsSnapshot(sessionID) {
+	conns := c.sessionConnectionsSnapshot(sessionID)
+	for _, pc := range conns {
 		if err := pc.writeJSON(msg); err != nil {
 			logger.DebugCF("pico", "Write to connection failed", map[string]any{
 				"conn_id": pc.id,
@@ -1161,10 +1173,27 @@ func (c *PicoChannel) broadcastToSession(chatID string, msg PicoMessage) error {
 		}
 	}
 
-	if !sent {
-		return fmt.Errorf("no active connections for session %s: %w", sessionID, channels.ErrSendFailed)
+	if sent {
+		return nil
 	}
-	return nil
+
+	// Nobody is connected: the frame is already in the replay buffer, so this is
+	// deferred delivery rather than a failure. Ephemeral frames (typing, pong)
+	// are dropped silently — there is no one to render them anyway.
+	if len(conns) == 0 {
+		if replayableType(msg.Type) {
+			return fmt.Errorf("no active connections for session %s, frame queued for replay: %w",
+				sessionID, channels.ErrDeliveryDeferred)
+		}
+		logger.DebugCF("pico", "Dropped ephemeral frame without connections", map[string]any{
+			"session_id": sessionID,
+			"type":       msg.Type,
+		})
+		return nil
+	}
+
+	// Connections exist but all writes failed — that is a real problem.
+	return fmt.Errorf("no active connections for session %s: %w", sessionID, channels.ErrSendFailed)
 }
 
 // handleWebSocket upgrades the HTTP connection and manages the WebSocket lifecycle.
@@ -1559,11 +1588,12 @@ func (c *PicoChannel) handleTurnResume(pc *picoConn, msg PicoMessage) {
 
 	frames, latest := c.replaySince(sessionID, since, limit)
 	resp := newMessage(msg.Type, map[string]any{
-		"since":    since,
-		"frames":   frames,
-		"latest":   latest,
-		"active":   c.isTypingActive(sessionID),
-		"returned": len(frames),
+		"since":       since,
+		"frames":      frames,
+		"latest":      latest,
+		"server_time": time.Now().UnixMilli(),
+		"active":      c.isTypingActive(sessionID),
+		"returned":    len(frames),
 	})
 	resp.ID = msg.ID
 	pc.writeJSON(resp)

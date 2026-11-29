@@ -18,4 +18,10 @@ var (
 	// ErrSendFailed indicates a permanent failure (e.g. invalid chat ID, 4xx non-429).
 	// Manager will not retry.
 	ErrSendFailed = errors.New("send failed")
+
+	// ErrDeliveryDeferred means the frame was accepted but nobody is connected
+	// right now; the channel has queued it for delivery on the next reconnect
+	// (for example the pico replay buffer). This is not a failure: the manager
+	// logs it at debug level and does not retry.
+	ErrDeliveryDeferred = errors.New("delivery deferred to reconnect")
 )

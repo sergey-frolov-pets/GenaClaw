@@ -1220,6 +1220,30 @@ func TestTurnResume_ReportsActiveTurn(t *testing.T) {
 	}
 }
 
+func TestReplaySince_IgnoresFutureCursorFromClientClockSkew(t *testing.T) {
+	ch := newTestPicoChannel(t)
+
+	msg := newMessage(TypeMessageCreate, map[string]any{
+		PayloadKeyContent: "answer",
+		"message_id":      "m-skew",
+	})
+	if err := ch.broadcastToSession("pico:sess-skew", msg); err == nil {
+		t.Fatal("expected deferred delivery error")
+	}
+
+	future := time.Now().Add(30 * time.Minute).UnixMilli()
+	frames, _ := ch.replaySince("sess-skew", future, 0)
+	if len(frames) != 1 {
+		t.Fatalf("frames = %d, want 1 (future cursor must be ignored)", len(frames))
+	}
+
+	// Курсор в разумных пределах по-прежнему фильтрует кадры.
+	recent := time.Now().Add(-time.Minute).UnixMilli()
+	if frames, _ := ch.replaySince("sess-skew", recent, 0); len(frames) != 1 {
+		t.Fatalf("frames = %d, want 1", len(frames))
+	}
+}
+
 func TestBroadcastToSession_RecordsReplayWithoutConnections(t *testing.T) {
 	ch := newTestPicoChannel(t)
 
@@ -1227,8 +1251,8 @@ func TestBroadcastToSession_RecordsReplayWithoutConnections(t *testing.T) {
 		PayloadKeyContent: "offline answer",
 		"message_id":      "m-offline",
 	})
-	if err := ch.broadcastToSession("pico:sess-offline", msg); err == nil {
-		t.Fatal("expected no active connections error")
+	if err := ch.broadcastToSession("pico:sess-offline", msg); !errors.Is(err, channels.ErrDeliveryDeferred) {
+		t.Fatalf("broadcastToSession() error = %v, want ErrDeliveryDeferred", err)
 	}
 
 	frames, latest := ch.replaySince("sess-offline", 0, 0)

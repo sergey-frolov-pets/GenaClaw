@@ -4,10 +4,12 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -206,6 +208,9 @@ func (ph *ProcessHook) BeforeLLM(
 
 	var resp processHookBeforeLLMResponse
 	if err := ph.call(ctx, "hook.before_llm", req, &resp); err != nil {
+		if hookSkipped(err) {
+			return req, HookDecision{Action: HookActionContinue}, nil
+		}
 		return nil, HookDecision{}, err
 	}
 	if resp.Request == nil {
@@ -224,6 +229,9 @@ func (ph *ProcessHook) AfterLLM(
 
 	var result processHookAfterLLMResponse
 	if err := ph.call(ctx, "hook.after_llm", resp, &result); err != nil {
+		if hookSkipped(err) {
+			return resp, HookDecision{Action: HookActionContinue}, nil
+		}
 		return nil, HookDecision{}, err
 	}
 	if result.Response == nil {
@@ -242,6 +250,9 @@ func (ph *ProcessHook) BeforeTool(
 
 	var resp processHookBeforeToolResponse
 	if err := ph.call(ctx, "hook.before_tool", call, &resp); err != nil {
+		if hookSkipped(err) {
+			return call, HookDecision{Action: HookActionContinue}, nil
+		}
 		return nil, HookDecision{}, err
 	}
 	if resp.Call == nil {
@@ -264,6 +275,9 @@ func (ph *ProcessHook) AfterTool(
 
 	var resp processHookAfterToolResponse
 	if err := ph.call(ctx, "hook.after_tool", result, &resp); err != nil {
+		if hookSkipped(err) {
+			return result, HookDecision{Action: HookActionContinue}, nil
+		}
 		return nil, HookDecision{}, err
 	}
 	if resp.Result == nil {
@@ -307,6 +321,12 @@ func (ph *ProcessHook) hello(ctx context.Context) error {
 	}, &result)
 }
 
+// errHookClosed reports that the hook process is gone (closed on shutdown or
+// crashed). Callers treat this as "hook did not apply" instead of a failure.
+var errHookClosed = errors.New("hook process closed")
+
+func hookSkipped(err error) bool { return errors.Is(err, errHookClosed) }
+
 func (ph *ProcessHook) notify(ctx context.Context, method string, params any) error {
 	msg := processHookRPCMessage{
 		JSONRPC: processHookJSONRPCVersion,
@@ -324,7 +344,7 @@ func (ph *ProcessHook) notify(ctx context.Context, method string, params any) er
 
 func (ph *ProcessHook) call(ctx context.Context, method string, params any, out any) error {
 	if ph.closed.Load() {
-		return fmt.Errorf("process hook %q is closed", ph.name)
+		return errHookClosed
 	}
 
 	id := ph.nextID.Add(1)
@@ -383,7 +403,7 @@ func (ph *ProcessHook) send(ctx context.Context, msg processHookRPCMessage) erro
 	defer ph.writeMu.Unlock()
 
 	if ph.closed.Load() {
-		return fmt.Errorf("process hook %q is closed", ph.name)
+		return errHookClosed
 	}
 
 	done := make(chan error, 1)
@@ -395,6 +415,13 @@ func (ph *ProcessHook) send(ctx context.Context, msg processHookRPCMessage) erro
 	select {
 	case err := <-done:
 		if err != nil {
+			// The subprocess is gone (closed at shutdown, or it crashed): the
+			// write side is already dead. Mark once, do not log a warning on
+			// every subsequent call.
+			if errors.Is(err, os.ErrClosed) || strings.Contains(err.Error(), "file already closed") {
+				ph.closed.Store(true)
+				return errHookClosed
+			}
 			return fmt.Errorf("write process hook %q message: %w", ph.name, err)
 		}
 		return nil
