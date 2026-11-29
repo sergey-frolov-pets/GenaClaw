@@ -401,7 +401,11 @@ func connectServer(
 				"command": cfg.Command,
 			})
 		// Create command with context
-		cmd := exec.CommandContext(ctx, expandHomeCommandPath(cfg.Command), cfg.Args...)
+		// Detach from the caller's context: the child process must outlive the
+		// reload/initialization call that spawned it. Otherwise cancelling the
+		// init context (e.g. when the /reload HTTP handler returns) kills the
+		// MCP server right after a config reload.
+		cmd := exec.CommandContext(context.WithoutCancel(ctx), expandHomeCommandPath(cfg.Command), cfg.Args...)
 
 		// Build environment variables with proper override semantics
 		// Use a map to ensure config variables override file variables

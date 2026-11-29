@@ -508,6 +508,23 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 		logger.WarnCF("agent", "MCP failed to reinitialize after reload",
 			map[string]any{"error": err.Error()})
 	}
+	if !al.mcp.hasManager() {
+		// Silent no-op paths (already-initialized flag, empty allowlist) leave the
+		// agent without any MCP manager after a reload: tools then fail with
+		// "connection closed". Force one more attempt with a bounded context.
+		logger.WarnCF("agent", "MCP manager missing after reload, retrying initialization", nil)
+		al.mcp.resetOnce()
+		mcpCtx, cancelMCP := context.WithTimeout(ctx, 60*time.Second)
+		if err := al.ensureMCPInitialized(mcpCtx); err != nil {
+			logger.WarnCF("agent", "MCP initialization retry failed", map[string]any{"error": err.Error()})
+		}
+		cancelMCP()
+		if !al.mcp.hasManager() {
+			logger.WarnCF("agent", "MCP manager still missing after reload; MCP tools will be unavailable", nil)
+		} else {
+			logger.InfoCF("agent", "MCP manager re-initialized after reload", nil)
+		}
+	}
 
 	// Close old provider after releasing the lock
 	// This prevents blocking readers while closing

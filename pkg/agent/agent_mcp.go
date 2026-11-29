@@ -36,6 +36,15 @@ func (r *mcpRuntime) reset() *mcp.Manager {
 	return manager
 }
 
+// resetOnce clears the one-shot initialization guard so the next
+// ensureMCPInitialized call runs its body again (used after config reload).
+func (r *mcpRuntime) resetOnce() {
+	r.mu.Lock()
+	r.initOnce = sync.Once{}
+	r.initErr = nil
+	r.mu.Unlock()
+}
+
 func (r *mcpRuntime) setManager(manager *mcp.Manager) {
 	r.mu.Lock()
 	r.manager = manager
