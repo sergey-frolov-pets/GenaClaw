@@ -279,6 +279,13 @@ func NewPicoChannel(
 				return true
 			}
 		}
+		// Без этой строки отказ апгрейда виден только как «request origin not
+		// allowed», и непонятно, какой origin добавить в allow_origins.
+		logger.WarnCF("pico", "WebSocket origin rejected", map[string]any{
+			"origin":        origin,
+			"host":          r.Host,
+			"allow_origins": strings.Join(allowOrigins, ","),
+		})
 		return false
 	}
 
