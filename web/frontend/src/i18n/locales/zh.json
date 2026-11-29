@@ -88,6 +88,8 @@
     "deleteSession": "删除会话",
     "messagesCount": "{{count}} 条消息",
     "noModel": "选择模型",
+    "reasoning": "带推理",
+    "reasoningHint": "为此模型启用扩展推理",
     "inputDisabled": {
       "notConnected": "服务未运行，请先启动以进行对话。",
       "noModel": "未设置默认模型，请前往模型页面进行配置。"

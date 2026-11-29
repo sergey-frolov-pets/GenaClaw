@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
-import { type ModelInfo, getModels, setDefaultModel } from "@/api/models"
+import { type ModelInfo, getModels, setDefaultModel, updateModel } from "@/api/models"
 import { showSaveSuccessOrRestartToast } from "@/lib/restart-required"
 import { refreshGatewayState } from "@/store/gateway"
 
@@ -19,6 +19,13 @@ function isLocalModel(model: ModelInfo): boolean {
   return (
     model.auth_method === "local" || (!model.auth_method && isLocalHostBase)
   )
+}
+
+const REASONING_LEVELS = new Set(["off", "low", "medium", "high", "xhigh", "adaptive"])
+
+function isReasoningModel(model?: ModelInfo): boolean {
+  const level = (model?.thinking_level ?? "").trim().toLowerCase()
+  return Boolean(level) && REASONING_LEVELS.has(level)
 }
 
 export function useChatModels({ isConnected }: UseChatModelsOptions) {
@@ -144,6 +151,59 @@ export function useChatModels({ isConnected }: UseChatModelsOptions) {
     [defaultSelectableModels],
   )
 
+  const selectedModel = useMemo(
+    () => defaultSelectableModels.find((m) => m.model_name === defaultModelName),
+    [defaultSelectableModels, defaultModelName],
+  )
+
+  const reasoningSupported = useMemo(
+    () => isReasoningModel(selectedModel),
+    [selectedModel],
+  )
+
+  const reasoningEnabled = useMemo(
+    () =>
+      reasoningSupported &&
+      (selectedModel?.thinking_level ?? "").trim().toLowerCase() !== "off",
+    [reasoningSupported, selectedModel],
+  )
+
+  const [togglingReasoning, setTogglingReasoning] = useState(false)
+  const reasoningLevelMemoryRef = useRef<Record<string, string>>({})
+
+  const handleToggleReasoning = useCallback(
+    async (next: boolean) => {
+      if (!selectedModel) return
+      const key = selectedModel.model_name
+      const current = (selectedModel.thinking_level ?? "").trim().toLowerCase()
+      let level: string
+      if (next) {
+        level =
+          reasoningLevelMemoryRef.current[key] ||
+          (current && current !== "off" ? current : "medium")
+      } else {
+        if (current && current !== "off") {
+          reasoningLevelMemoryRef.current[key] = current
+        }
+        level = "off"
+      }
+      setTogglingReasoning(true)
+      try {
+        await updateModel(selectedModel.index, { thinking_level: level })
+        const data = await getModels()
+        setModelList(data.models)
+        syncDefaultModelName(data.default_model)
+        await refreshGatewayState({ force: true })
+      } catch (err) {
+        console.error("Failed to toggle reasoning:", err)
+        toast.error(err instanceof Error ? err.message : t("models.loadError"))
+      } finally {
+        setTogglingReasoning(false)
+      }
+    },
+    [selectedModel, syncDefaultModelName, t],
+  )
+
   return {
     defaultModelName,
     hasAvailableModels,
@@ -152,5 +212,9 @@ export function useChatModels({ isConnected }: UseChatModelsOptions) {
     localModels,
     settingDefault,
     handleSetDefault,
+    reasoningSupported,
+    reasoningEnabled,
+    togglingReasoning,
+    handleToggleReasoning,
   }
 }

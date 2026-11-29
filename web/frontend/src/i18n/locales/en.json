@@ -88,6 +88,8 @@
     "deleteSession": "Delete session",
     "messagesCount": "{{count}} messages",
     "noModel": "Select model",
+    "reasoning": "With reasoning",
+    "reasoningHint": "Enable extended reasoning for this model",
     "inputDisabled": {
       "notConnected": "Gateway is not running. Start it to chat.",
       "noModel": "No default model configured. Go to Models page to set one."

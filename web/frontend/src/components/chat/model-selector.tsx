@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next"
 
 import type { ModelInfo } from "@/api/models"
+import { Switch } from "@/components/ui/switch"
 import {
   Select,
   SelectContent,
@@ -19,6 +20,10 @@ interface ModelSelectorProps {
   localModels: ModelInfo[]
   disabled?: boolean
   onValueChange: (modelName: string) => void
+  reasoningSupported?: boolean
+  reasoningEnabled?: boolean
+  reasoningBusy?: boolean
+  onToggleReasoning?: (next: boolean) => void
 }
 
 export function ModelSelector({
@@ -28,6 +33,10 @@ export function ModelSelector({
   localModels,
   disabled = false,
   onValueChange,
+  reasoningSupported = false,
+  reasoningEnabled = false,
+  reasoningBusy = false,
+  onToggleReasoning,
 }: ModelSelectorProps) {
   const { t } = useTranslation()
   const rawDefaultModel =
@@ -39,7 +48,8 @@ export function ModelSelector({
       : ""
 
   return (
-    <Select
+    <div className="flex items-center gap-2">
+      <Select
       value={defaultModelName}
       onValueChange={onValueChange}
       disabled={disabled}
@@ -100,5 +110,18 @@ export function ModelSelector({
         )}
       </SelectContent>
     </Select>
+      {reasoningSupported && (
+        <label className="text-muted-foreground flex items-center gap-1.5 text-xs whitespace-nowrap">
+          <Switch
+            size="sm"
+            checked={Boolean(reasoningEnabled)}
+            disabled={disabled || Boolean(reasoningBusy)}
+            onCheckedChange={(checked) => onToggleReasoning?.(checked)}
+            aria-label={t("chat.reasoning")}
+          />
+          <span className="hidden sm:inline">{t("chat.reasoning")}</span>
+        </label>
+      )}
+    </div>
   )
 }

@@ -88,6 +88,8 @@
     "deleteSession": "Excluir sessão",
     "messagesCount": "{{count}} mensagens",
     "noModel": "Selecionar modelo",
+    "reasoning": "Com raciocínio",
+    "reasoningHint": "Ativar raciocínio estendido para este modelo",
     "inputDisabled": {
       "notConnected": "O Gateway não está rodando. Inicie-o para conversar.",
       "noModel": "Nenhum modelo padrão configurado. Vá para a página de Modelos para definir um."
