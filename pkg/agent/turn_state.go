@@ -504,6 +504,39 @@ func (ts *turnState) recordToolExecution(tool string, success bool, errorSummary
 	})
 }
 
+// repeatedIdenticalToolError reports whether the most recent tool executions
+// form a run of at least `threshold` consecutive failures of the same tool with
+// the same error summary. It is used to break out of pathological tool-call
+// loops where the model keeps retrying an identical failing call.
+func (ts *turnState) repeatedIdenticalToolError(threshold int) (tool, summary string, count int, hit bool) {
+	if threshold <= 0 {
+		return "", "", 0, false
+	}
+	ts.mu.RLock()
+	defer ts.mu.RUnlock()
+	n := len(ts.toolExecutions)
+	if n < threshold {
+		return "", "", 0, false
+	}
+	last := ts.toolExecutions[n-1]
+	if last.Success || strings.TrimSpace(last.ErrorSummary) == "" {
+		return "", "", 0, false
+	}
+	tool = last.Name
+	summary = last.ErrorSummary
+	for i := n - 1; i >= 0; i-- {
+		rec := ts.toolExecutions[i]
+		if rec.Success || rec.Name != tool || rec.ErrorSummary != summary {
+			break
+		}
+		count++
+	}
+	if count >= threshold {
+		return tool, summary, count, true
+	}
+	return "", "", 0, false
+}
+
 func (ts *turnState) toolExecutionsSnapshot() []ToolExecutionRecord {
 	ts.mu.RLock()
 	defer ts.mu.RUnlock()

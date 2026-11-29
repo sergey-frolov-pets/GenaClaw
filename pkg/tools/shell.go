@@ -295,14 +295,20 @@ func (t *ExecTool) Parameters() map[string]any {
 				"description": "Timeout in seconds (0 = no timeout)",
 			},
 		},
-		"required": []string{"action"},
+		"required": []string{},
 	}
 }
 
 func (t *ExecTool) Execute(ctx context.Context, args map[string]any) *ToolResult {
 	action, _ := args["action"].(string)
+	action = strings.TrimSpace(action)
 	if action == "" {
-		return ErrorResult("action is required")
+		// Be tolerant: a bare `command` (the common LLM mistake) implies run.
+		if _, ok := args["command"].(string); ok {
+			action = "run"
+		} else {
+			return ErrorResult("action is required: use action=run with a command, or list/poll/read/write/kill/send-keys")
+		}
 	}
 
 	switch action {

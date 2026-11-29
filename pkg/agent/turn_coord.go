@@ -245,6 +245,27 @@ func (al *AgentLoop) runTurn(ctx context.Context, ts *turnState, pipeline *Pipel
 				// Re-read exec.messages since ExecuteTools may have updated it
 				// (added tool results/skipped messages) before returning ControlContinue
 				messages = exec.messages
+				// Loop guard: if the same tool keeps failing with the identical
+				// error, stop retrying instead of burning MaxIterations LLM calls.
+				if tool, summary, count, hit := ts.repeatedIdenticalToolError(3); hit {
+					guardMsg := fmt.Sprintf(
+						"Останавливаюсь: инструмент %q вернул одну и ту же ошибку %d раз(а) подряд (%s). Повторять не буду — нужно поправить запрос или инструмент.",
+						tool, count, summary,
+					)
+					logger.WarnCF("agent", "Repeated identical tool error; stopping turn to avoid loop", map[string]any{
+						"agent_id":  ts.agent.ID,
+						"iteration": iteration,
+						"tool":      tool,
+						"count":     count,
+						"summary":   summary,
+						"turn_id":   ts.turnID,
+					})
+					result, finalizeErr := pipeline.Finalize(ctx, turnCtx, ts, exec, turnStatus, guardMsg)
+					if finalizeErr != nil {
+						turnStatus = TurnEndStatusError
+					}
+					return result, finalizeErr
+				}
 				continue
 			case ToolControlBreak:
 				// Hard abort: delegate to abortTurn (sets TurnEndStatusAborted)
