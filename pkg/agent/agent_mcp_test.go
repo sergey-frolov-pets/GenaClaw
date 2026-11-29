@@ -313,3 +313,33 @@ func TestEnsureMCPInitialized_LoadFailureSetsInitErr(t *testing.T) {
 		t.Fatalf("second ensureMCPInitialized() error = %q, want wrapped load failure", err.Error())
 	}
 }
+
+func TestMCPManagerProxyFollowsRuntimeManager(t *testing.T) {
+	var rt mcpRuntime
+	proxy := mcpManagerProxy{rt: &rt}
+
+	if _, err := proxy.CallTool(context.Background(), "srv", "tool", nil); err == nil {
+		t.Fatal("CallTool() error = nil, want error while manager is not initialized")
+	} else if !strings.Contains(err.Error(), "not initialized") {
+		t.Fatalf("CallTool() error = %q, want 'not initialized'", err.Error())
+	}
+
+	// A manager swapped in later must be picked up without re-creating the proxy.
+	manager := mcp.NewManager()
+	rt.setManager(manager)
+
+	if got := rt.getManager(); got != manager {
+		t.Fatalf("getManager() = %p, want %p", got, manager)
+	}
+
+	// Closing the manager must be reported as closed, not as "not initialized",
+	// so operators can still tell the two states apart.
+	if err := manager.Close(); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+	if _, err := proxy.CallTool(context.Background(), "srv", "tool", nil); err == nil {
+		t.Fatal("CallTool() error = nil, want error after manager was closed")
+	} else if !strings.Contains(err.Error(), "closed") && !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("CallTool() error = %q, want closed/not found", err.Error())
+	}
+}

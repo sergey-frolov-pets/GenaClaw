@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"sync"
 
+	mcpsdk "github.com/modelcontextprotocol/go-sdk/mcp"
+
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/mcp"
@@ -71,6 +73,26 @@ func (r *mcpRuntime) getManager() *mcp.Manager {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.manager
+}
+
+// mcpManagerProxy resolves the active MCP manager on every call instead of
+// capturing it once. Tools registered before a config reload (and clones of
+// them) therefore keep working with the newly created manager after the old
+// one has been closed, instead of failing with "manager is closed".
+type mcpManagerProxy struct {
+	rt *mcpRuntime
+}
+
+func (p mcpManagerProxy) CallTool(
+	ctx context.Context,
+	serverName, toolName string,
+	arguments map[string]any,
+) (*mcpsdk.CallToolResult, error) {
+	manager := p.rt.getManager()
+	if manager == nil {
+		return nil, fmt.Errorf("mcp manager is not initialized")
+	}
+	return manager.CallTool(ctx, serverName, toolName, arguments)
 }
 
 // ensureMCPInitialized loads MCP servers/tools once so both Run() and direct
@@ -162,7 +184,7 @@ func (al *AgentLoop) ensureMCPInitialized(ctx context.Context) error {
 						continue
 					}
 
-					mcpTool := tools.NewMCPTool(mcpManager, serverName, tool)
+					mcpTool := tools.NewMCPTool(mcpManagerProxy{rt: &al.mcp}, serverName, tool)
 					toolName := mcpTool.Name()
 					mcpTool.SetWorkspace(agent.Workspace)
 					mcpTool.SetMaxInlineTextRunes(al.cfg.Tools.MCP.GetMaxInlineTextChars())
