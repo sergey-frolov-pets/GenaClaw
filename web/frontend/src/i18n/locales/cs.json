@@ -86,8 +86,6 @@
     "deleteSession": "Smazat relaci",
     "messagesCount": "{{count}} zpráv",
     "noModel": "Vyberte model",
-    "reasoning": "S uvažováním",
-    "reasoningHint": "Zapnout rozšířené uvažování pro tento model",
     "inputDisabled": {
       "notConnected": "Gateway není spuštěna. Spusťte ji pro zahájení chatu.",
       "noModel": "Žádný výchozí model není nastaven. Přejděte na stránku Modely."

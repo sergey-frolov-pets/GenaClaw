@@ -149,10 +149,6 @@ export function ChatPage() {
     localModels,
     settingDefault,
     handleSetDefault,
-    reasoningSupported,
-    reasoningEnabled,
-    togglingReasoning,
-    handleToggleReasoning,
   } = useChatModels({ isConnected: isGatewayRunning })
   const hasDefaultModel = Boolean(defaultModelName)
   const inputDisabledReason = resolveChatInputDisabledReason({
@@ -329,10 +325,6 @@ export function ChatPage() {
               localModels={localModels}
               disabled={settingDefault}
               onValueChange={handleSetDefault}
-              reasoningSupported={reasoningSupported}
-              reasoningEnabled={reasoningEnabled}
-              reasoningBusy={togglingReasoning}
-              onToggleReasoning={handleToggleReasoning}
             />
           )
         }
