@@ -1442,9 +1442,16 @@ func (c *PicoChannel) handleMessageSend(pc *picoConn, msg PicoMessage) {
 		return
 	}
 
-	sessionID := msg.SessionID
-	if sessionID == "" {
-		sessionID = pc.sessionID
+	// Соединение авторитетнее тела кадра: session_id в payload может быть
+	// устаревшим (переподключение, кэш клиента, чужой кадр) и увёл бы ответ
+	// в другой чат. Роутим всегда по сокету.
+	sessionID := pc.sessionID
+	if requested := strings.TrimSpace(msg.SessionID); requested != "" && requested != sessionID {
+		logger.WarnCF("pico", "message.send session_id mismatch; using connection session", map[string]any{
+			"conn_id":         pc.id,
+			"conn_session_id": sessionID,
+			"payload_session": requested,
+		})
 	}
 
 	chatID := "pico:" + sessionID

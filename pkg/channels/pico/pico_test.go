@@ -1286,3 +1286,38 @@ func TestRecordReplay_TrimsToMaxFrames(t *testing.T) {
 		t.Fatalf("first frame ts = %d, want 26", frames[0].Timestamp)
 	}
 }
+
+func TestHandleMessageSend_IgnoresForeignSessionInPayload(t *testing.T) {
+	msgBus := bus.NewMessageBus()
+	bc := &config.Channel{Type: config.ChannelPico, Enabled: true}
+	cfg := &config.PicoSettings{}
+	cfg.SetToken("test-token")
+	ch, err := NewPicoChannel(bc, cfg, msgBus)
+	if err != nil {
+		t.Fatalf("NewPicoChannel: %v", err)
+	}
+	ch.ctx = context.Background()
+
+	// Сокет привязан к sess-1, а кадр просит чужую sess-2: ответ обязан
+	// уйти в сессию сокета, иначе изоляция чатов ломается.
+	ch.handleMessageSend(&picoConn{id: "conn-1", sessionID: "sess-1"}, PicoMessage{
+		Type:      TypeMessageSend,
+		ID:        "msg-2",
+		SessionID: "sess-2",
+		Payload: map[string]any{
+			PayloadKeyContent: "hello",
+		},
+	})
+
+	select {
+	case inbound := <-msgBus.InboundChan():
+		if inbound.ChatID != "pico:sess-1" {
+			t.Fatalf("chat_id = %q, want pico:sess-1", inbound.ChatID)
+		}
+		if got := inbound.Context.Raw["session_id"]; got != "sess-1" {
+			t.Fatalf("session_id raw = %q, want sess-1", got)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("expected inbound pico message")
+	}
+}
