@@ -137,3 +137,75 @@ func TestListSkipsFinished(t *testing.T) {
 		t.Fatalf("unexpected live entries: %+v", live)
 	}
 }
+
+// A command keeps its ID between retries, so after an expired window another
+// record with the same ID appears. Approve must target the freshest live one
+// instead of failing on an old expired duplicate.
+func TestApproveUsesFreshestDuplicate(t *testing.T) {
+	s := newTestStore(t)
+	clock := time.Date(2026, 12, 5, 13, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+
+	id, err := s.Request("rm -rf gena", "fs-delete", 10*time.Minute)
+	if err != nil {
+		t.Fatalf("Request: %v", err)
+	}
+	old := clock.Add(-time.Hour)
+	// Legacy layout: two records with one ID, the older one already expired.
+	s.mu.Lock()
+	err = s.saveLocked([]Entry{
+		{ID: id, Command: "rm -rf gena", Class: "fs-delete", State: StatePending, Created: old, Expires: old.Add(time.Minute)},
+		{ID: id, Command: "rm -rf gena", Class: "fs-delete", State: StatePending, Created: clock, Expires: clock.Add(10 * time.Minute)},
+	})
+	s.mu.Unlock()
+	if err != nil {
+		t.Fatalf("saveLocked: %v", err)
+	}
+
+	entry, err := s.Approve(id)
+	if err != nil {
+		t.Fatalf("Approve with expired duplicate: %v", err)
+	}
+	if entry.State != StateApproved {
+		t.Fatalf("unexpected state %q", entry.State)
+	}
+	if !s.Consume("rm -rf gena") {
+		t.Fatal("approved command must be consumable")
+	}
+}
+
+func TestApproveExpiredOnly(t *testing.T) {
+	s := newTestStore(t)
+	clock := time.Date(2026, 12, 5, 13, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+
+	id, err := s.Request("rm -rf gena", "fs-delete", time.Minute)
+	if err != nil {
+		t.Fatalf("Request: %v", err)
+	}
+	clock = clock.Add(2 * time.Minute)
+	if _, err := s.Approve(id); !errors.Is(err, ErrExpired) {
+		t.Fatalf("expired approval must fail with ErrExpired, got %v", err)
+	}
+}
+
+func TestRequestPrunesExpiredDuplicates(t *testing.T) {
+	s := newTestStore(t)
+	clock := time.Date(2026, 12, 5, 13, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return clock }
+
+	if _, err := s.Request("rm -rf gena", "fs-delete", time.Minute); err != nil {
+		t.Fatalf("Request: %v", err)
+	}
+	clock = clock.Add(2 * time.Minute)
+	if _, err := s.Request("rm -rf gena", "fs-delete", 10*time.Minute); err != nil {
+		t.Fatalf("Request retry: %v", err)
+	}
+
+	s.mu.Lock()
+	entries := s.loadLocked()
+	s.mu.Unlock()
+	if len(entries) != 1 {
+		t.Fatalf("expired duplicate must be pruned, got %+v", entries)
+	}
+}

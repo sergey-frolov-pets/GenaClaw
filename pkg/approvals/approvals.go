@@ -155,6 +155,10 @@ func (s *Store) Request(command, class string, ttl time.Duration) (string, error
 		Created: now,
 		Expires: now.Add(ttl),
 	})
+	// The ID is derived from the command, so a retry after an expired window
+	// appends another record with the same ID. Keep only the freshest live one:
+	// otherwise Approve/Deny may hit an older, already expired duplicate.
+	entries = pruneID(entries, id, now)
 	if err := s.saveLocked(entries); err != nil {
 		return "", err
 	}
@@ -183,26 +187,60 @@ func (s *Store) setState(id string, target State, action string) (Entry, error) 
 
 	entries := s.loadLocked()
 	now := s.now()
+	// Pick the freshest live entry: a command may have several records with the
+	// same ID left over from earlier requests, and an old expired one must not
+	// shadow a newer pending one.
+	idx := -1
+	matched := false
 	for i := range entries {
-		e := &entries[i]
-		if e.ID != id {
+		if entries[i].ID != id {
 			continue
 		}
-		if now.After(e.Expires) && e.State != StateUsed {
+		matched = true
+		if entries[i].Done() || now.After(entries[i].Expires) {
+			continue
+		}
+		idx = i
+	}
+	if idx < 0 {
+		if matched {
 			return Entry{}, ErrExpired
 		}
-		if e.State != StatePending {
-			return *e, ErrState
-		}
-		e.State = target
-		e.Expires = now.Add(DefaultTTL)
-		if err := s.saveLocked(entries); err != nil {
-			return Entry{}, err
-		}
-		s.auditLocked(action, id, e.Class, e.Command)
-		return *e, nil
+		return Entry{}, ErrNotFound
 	}
-	return Entry{}, ErrNotFound
+	e := &entries[idx]
+	if e.State != StatePending {
+		return *e, ErrState
+	}
+	e.State = target
+	e.Expires = now.Add(DefaultTTL)
+	entries = pruneID(entries, id, now)
+	if err := s.saveLocked(entries); err != nil {
+		return Entry{}, err
+	}
+	s.auditLocked(action, id, e.Class, e.Command)
+	return *e, nil
+}
+
+// pruneID drops every record for id except the freshest live one.
+func pruneID(entries []Entry, id string, now time.Time) []Entry {
+	keep := -1
+	for i := range entries {
+		if entries[i].ID == id && !entries[i].Done() && !now.After(entries[i].Expires) {
+			keep = i
+		}
+	}
+	if keep < 0 {
+		return entries
+	}
+	out := entries[:0]
+	for i, e := range entries {
+		if e.ID == id && i != keep {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 // Consume returns true once if command has a live approval, and burns it.
