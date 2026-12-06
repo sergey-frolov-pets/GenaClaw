@@ -19,7 +19,7 @@
   <a href="https://gena-ai.space/"><img src="https://img.shields.io/badge/Live-gena--ai.space-blue?style=flat" alt="Gena live"></a>
 </p>
 
-**English** | [Русский](README.ru.md) | [中文](docs/project/README.zh.md) | [日本語](docs/project/README.ja.md) | [한국어](docs/project/README.ko.md)
+**English** | [Русский](README.ru.md)
 
 </div>
 
