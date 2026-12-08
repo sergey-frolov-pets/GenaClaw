@@ -38,6 +38,13 @@ const (
 	// maxEntries keeps the store file small; oldest finished entries are dropped.
 	maxEntries = 200
 
+	// auditMaxBytes is the size at which approvals.log is rotated. One file
+	// holds roughly 4k records at the truncated command length.
+	auditMaxBytes = 1 << 20
+
+	// auditKeepFiles is how many rotated generations are kept (.1 .. .N).
+	auditKeepFiles = 2
+
 	storeFileName = "approvals.json"
 	auditFileName = "approvals.log"
 )
@@ -87,6 +94,9 @@ type Store struct {
 	logPath string
 	now     func() time.Time
 	grace   time.Duration
+
+	// auditMax overrides auditMaxBytes; zero means the default.
+	auditMax int64
 
 	stop      chan struct{}
 	startOnce sync.Once
@@ -440,6 +450,7 @@ func (s *Store) auditLocked(action, id, class, command string) {
 	if err := os.MkdirAll(filepath.Dir(s.logPath), 0o700); err != nil {
 		return
 	}
+	s.rotateAuditLocked()
 	f, err := os.OpenFile(s.logPath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return
@@ -447,6 +458,28 @@ func (s *Store) auditLocked(action, id, class, command string) {
 	defer f.Close()
 	_, _ = fmt.Fprintf(f, "%s\t%s\t%s\t%s\t%q\n",
 		s.now().UTC().Format(time.RFC3339), action, id, class, truncate(command, 200))
+}
+
+// rotateAuditLocked shifts approvals.log → .1 → … → .N once the file reaches
+// the size limit, so the audit trail stays bounded. Missing generations are not
+// an error: rotation simply fills the lowest free slot.
+func (s *Store) rotateAuditLocked() {
+	limit := s.auditMax
+	if limit <= 0 {
+		limit = auditMaxBytes
+	}
+	fi, err := os.Stat(s.logPath)
+	if err != nil || fi.Size() < limit {
+		return
+	}
+	keep := auditKeepFiles
+	if keep < 1 {
+		keep = 1
+	}
+	for i := keep; i > 1; i-- {
+		_ = os.Rename(fmt.Sprintf("%s.%d", s.logPath, i-1), fmt.Sprintf("%s.%d", s.logPath, i))
+	}
+	_ = os.Rename(s.logPath, s.logPath+".1")
 }
 
 func truncate(s string, max int) string {
