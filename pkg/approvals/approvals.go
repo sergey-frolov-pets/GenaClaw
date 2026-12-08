@@ -201,6 +201,9 @@ func (s *Store) Request(command, class string, ttl time.Duration) (string, error
 		if err := s.saveLocked(entries); err != nil {
 			return "", err
 		}
+		// Dedupe keeps the entry list clean, but the audit trail must show every
+		// attempt — otherwise a retry loop looks like a single request.
+		s.auditLocked("request-reuse", id, class, command)
 		return e.ID, nil
 	}
 
