@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/sipeed/picoclaw/pkg/agent"
+	"github.com/sipeed/picoclaw/pkg/approvals"
 	"github.com/sipeed/picoclaw/pkg/audio/asr"
 	"github.com/sipeed/picoclaw/pkg/audio/tts"
 	"github.com/sipeed/picoclaw/pkg/bus"
@@ -455,6 +456,11 @@ func setupAndStartServices(
 		fms.Start()
 	}
 
+	// Approval requests expire in minutes; without a janitor dead entries pile
+	// up in approvals.json forever whenever no command is being approved.
+	approvals.StartDefaultJanitor()
+	fmt.Println("✓ Approval cleanup started")
+
 	runningServices.ChannelManager, err = channels.NewManager(
 		cfg,
 		msgBus,
@@ -704,6 +710,8 @@ func restartServices(
 	if fms, ok := runningServices.MediaStore.(*media.FileMediaStore); ok {
 		fms.Start()
 	}
+	// Idempotent: the janitor is started once per process.
+	approvals.StartDefaultJanitor()
 	if runningServices.ChannelManager != nil {
 		runningServices.ChannelManager.SetMediaStore(runningServices.MediaStore)
 	}
