@@ -103,7 +103,7 @@ var commandClassDefs = []commandClass{
 		`\bgit\s+force\b`,
 		`\bgit\s+reset\s+--hard\b`,
 		`\bgit\s+clean\s+-[a-z]*[fdx]`,
-		`\bgit\s+branch\s+-D\b`,
+		`\bgit\s+branch\s+(-d|--delete)\b`,
 		`\bgit\s+checkout\s+--\s`,
 	),
 	mustClasses("fs-delete", PolicyAsk,
