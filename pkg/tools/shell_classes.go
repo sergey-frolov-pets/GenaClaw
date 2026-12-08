@@ -38,6 +38,9 @@ type commandClass struct {
 	Name     string
 	Default  ClassPolicy
 	Patterns []*regexp.Regexp
+	// RawPatterns are matched against the original text, not the lowercased
+	// one, for cases where letter case carries meaning.
+	RawPatterns []*regexp.Regexp
 }
 
 func mustClasses(name string, policy ClassPolicy, patterns ...string) commandClass {
@@ -46,6 +49,16 @@ func mustClasses(name string, policy ClassPolicy, patterns ...string) commandCla
 		compiled = append(compiled, regexp.MustCompile(p))
 	}
 	return commandClass{Name: name, Default: policy, Patterns: compiled}
+}
+
+// withRawPatterns adds case-sensitive patterns to an existing class. Use it when
+// the flag's case is the whole difference: `git branch -D` forces deletion of an
+// unmerged branch, while `-d` refuses to.
+func withRawPatterns(c commandClass, patterns ...string) commandClass {
+	for _, p := range patterns {
+		c.RawPatterns = append(c.RawPatterns, regexp.MustCompile(p))
+	}
+	return c
 }
 
 // commandClassDefs is ordered: blocking classes are listed first so that a
@@ -97,14 +110,18 @@ var commandClassDefs = []commandClass{
 	),
 
 	// Ask classes: refused once, then allowed after `/approve <id>`.
-	mustClasses("git-destructive", PolicyAsk,
+	withRawPatterns(mustClasses("git-destructive", PolicyAsk,
 		`\bgit\s+push\b[^|;&]*\s(--force(-with-lease)?|--mirror|--delete|--all|-f)\b`,
 		`\bgit\s+push\b[^|;&]*\s\+`,
 		`\bgit\s+force\b`,
 		`\bgit\s+reset\s+--hard\b`,
 		`\bgit\s+clean\s+-[a-z]*[fdx]`,
-		`\bgit\s+branch\s+(-d|--delete)\b`,
+		// `-d`/`--delete` alone is safe (git refuses to drop an unmerged branch);
+		// forcing the delete is what asks.
+		`\bgit\s+branch\b[^|;&]*\s(--force|-[a-zA-Z]*f[a-zA-Z]*)\b`,
 		`\bgit\s+checkout\s+--\s`,
+	),
+		`\bgit\s+branch\b[^|;&]*\s-[a-zA-Z]*D[a-zA-Z]*\b`,
 	),
 	mustClasses("fs-delete", PolicyAsk,
 		`\brm\s+-[rRf]{1,3}\b`,
@@ -164,6 +181,18 @@ func classifyCommand(command string, policies map[string]ClassPolicy) (string, C
 		for _, p := range c.Patterns {
 			if p.MatchString(lower) {
 				return c.Name, PolicyBlock, true
+			}
+		}
+	}
+	// Case-sensitive ask patterns run on the raw text: lowercasing would erase
+	// the difference between `git branch -D` and the safe `-d`.
+	for _, c := range commandClassDefs {
+		if policies[c.Name] != PolicyAsk {
+			continue
+		}
+		for _, p := range c.RawPatterns {
+			if p.MatchString(command) {
+				return c.Name, PolicyAsk, true
 			}
 		}
 	}
