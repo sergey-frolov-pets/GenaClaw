@@ -480,6 +480,10 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 		providers.NewCooldownTracker(),
 		newRL,
 		providers.WithQuotaStore(providers.NewQuotaStore(modelQuotaStorePath(cfg.Agents.Defaults.Workspace))),
+		providers.WithBalanceGate(providers.NewBalanceGate(
+			modelBalanceStorePath(cfg.Agents.Defaults.Workspace),
+			cfg.Agents.Defaults.BalanceGateThresholdUSD,
+		)),
 	)
 
 	al.mu.Unlock()

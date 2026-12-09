@@ -463,6 +463,9 @@ type AgentDefaults struct {
 	TurnProfile          TurnProfileConfig  `json:"turn_profile,omitempty"`
 	MaxLLMRetries        int                `json:"max_llm_retries,omitempty"        env:"PICOCLAW_AGENTS_DEFAULTS_MAX_LLM_RETRIES"`
 	LLMRetryBackoffSecs  int                `json:"llm_retry_backoff_secs,omitempty" env:"PICOCLAW_AGENTS_DEFAULTS_LLM_RETRY_BACKOFF_SECS"`
+	// BalanceGateThresholdUSD blocks providers whose last known balance
+	// (state/model_balance.json) is below this value. 0 disables the gate.
+	BalanceGateThresholdUSD float64 `json:"balance_gate_threshold_usd,omitempty" env:"PICOCLAW_AGENTS_DEFAULTS_BALANCE_GATE_THRESHOLD_USD"`
 }
 
 const DefaultMaxMediaSize = 20 * 1024 * 1024 // 20 MB

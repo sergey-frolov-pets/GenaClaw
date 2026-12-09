@@ -49,6 +49,10 @@ func NewAgentLoop(
 		cooldown,
 		rl,
 		providers.WithQuotaStore(quotaStore),
+		providers.WithBalanceGate(providers.NewBalanceGate(
+			modelBalanceStorePath(cfg.Agents.Defaults.Workspace),
+			cfg.Agents.Defaults.BalanceGateThresholdUSD,
+		)),
 	)
 
 	// Create state manager using default agent's workspace for channel recording
@@ -449,4 +453,13 @@ func modelQuotaStorePath(workspace string) string {
 		return ""
 	}
 	return filepath.Join(workspace, "state", "model_quota.json")
+}
+
+// modelBalanceStorePath returns the balance snapshot written by
+// scripts/model_balance_watch.py. It feeds the balance gate.
+func modelBalanceStorePath(workspace string) string {
+	if strings.TrimSpace(workspace) == "" {
+		return ""
+	}
+	return filepath.Join(workspace, "state", "model_balance.json")
 }

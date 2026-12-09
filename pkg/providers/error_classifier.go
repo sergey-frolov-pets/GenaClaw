@@ -180,6 +180,19 @@ func ClassifyError(err error, provider, model string) *FailoverError {
 
 	msg := strings.ToLower(err.Error())
 
+	// A billing signal wins over a generic HTTP status: some providers report
+	// an exhausted balance as 429 (Moonshot: "account is suspended due to
+	// insufficient balance"). Classifying it as rate_limit used to retry the
+	// dead account every minute instead of cooling it down for hours.
+	if matchesAny(msg, billingPatterns) {
+		return &FailoverError{
+			Reason:   FailoverBilling,
+			Provider: provider,
+			Model:    model,
+			Wrapped:  err,
+		}
+	}
+
 	// Concrete transport errors should continue the fallback chain even when
 	// providers do not expose a structured HTTP status.
 	if reason := classifyByErrorType(err); reason != "" {

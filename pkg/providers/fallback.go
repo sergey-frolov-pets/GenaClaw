@@ -12,10 +12,19 @@ type FallbackChain struct {
 	cooldown *CooldownTracker
 	rl       *RateLimiterRegistry
 	quota    *QuotaStore
+	balance  *BalanceGate
 }
 
 // FallbackOption customizes a FallbackChain.
 type FallbackOption func(*FallbackChain)
+
+// WithBalanceGate skips providers whose last known balance is below the gate
+// threshold. Prevents pointless 402/429 attempts on an empty account.
+func WithBalanceGate(g *BalanceGate) FallbackOption {
+	return func(fc *FallbackChain) {
+		fc.balance = g
+	}
+}
 
 // WithQuotaStore enables persistent quota blocking (free-tier daily limits and
 // billing cooldowns survive gateway restarts).
@@ -177,6 +186,19 @@ func (fc *FallbackChain) ExecuteCandidate(
 		// Check context before each attempt.
 		if ctx.Err() == context.Canceled {
 			return nil, context.Canceled
+		}
+
+		// Hard skip: the account is known to be out of money. Retrying it only
+		// burns turns (and money on providers that still accept the request).
+		if fc.balance != nil && fc.balance.Blocked(candidate.Provider) {
+			result.Attempts = append(result.Attempts, FallbackAttempt{
+				Provider: candidate.Provider,
+				Model:    candidate.Model,
+				Skipped:  true,
+				Reason:   FailoverBilling,
+				Error:    fmt.Errorf("%s skipped: balance below configured threshold", candidate.Provider),
+			})
+			continue
 		}
 
 		// Check cooldown per stable candidate identity, not just provider/model.
