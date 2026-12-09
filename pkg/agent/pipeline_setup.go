@@ -128,6 +128,16 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	}
 
 	activeCandidates, activeModel, usedLight := p.al.selectCandidates(ts.agent, ts.userMessage, messages)
+	// context-selector (sess/20261209-selector-ctx): per-turn классификация
+	// через Decider подменяет выбор модели и окно хода. Fail-open.
+	turnWindow := 0 // 0 = использовать ts.agent.ContextWindow как раньше
+	if sd := p.al.selectWithSelector(ts.userMessage); sd != nil {
+		if selCand, selModel, ok, win := p.al.applySelectorCandidates(p.Cfg, sd, ts.agent); ok {
+			activeCandidates, activeModel = selCand, selModel
+			usedLight = false
+			turnWindow = win
+		}
+	}
 	activeProvider := ts.agent.Provider
 	if usedLight && ts.agent.LightProvider != nil {
 		activeProvider = ts.agent.LightProvider
@@ -158,6 +168,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	exec.llmModelName = activeModelName
 	exec.activeProvider = activeProvider
 	exec.usedLight = usedLight
+	exec.turnWindow = turnWindow
 
 	return exec, nil
 }

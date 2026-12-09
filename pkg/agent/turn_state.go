@@ -139,6 +139,9 @@ type turnExecution struct {
 	activeModelConfig *config.ModelConfig
 	activeProvider    providers.LLMProvider
 	usedLight         bool
+	// turnWindow — переопределение контекстного окна на ход от
+	// context-selector (0 = использовать ts.agent.ContextWindow).
+	turnWindow int
 
 	// LLM call per-iteration state
 	response            *providers.LLMResponse

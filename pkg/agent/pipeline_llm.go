@@ -396,7 +396,7 @@ func (p *Pipeline) CallLLM(
 			if compactErr := p.ContextManager.Compact(ctx, &CompactRequest{
 				SessionKey: ts.sessionKey,
 				Reason:     ContextCompressReasonRetry,
-				Budget:     ts.agent.ContextWindow,
+				Budget:     exec.execContextWindow(ts.agent),
 			}); compactErr != nil {
 				logger.WarnCF("agent", "Context overflow compact failed", map[string]any{
 					"session_key": ts.sessionKey,
@@ -406,7 +406,7 @@ func (p *Pipeline) CallLLM(
 			ts.refreshRestorePointFromSession(ts.agent)
 			if asmResp, asmErr := p.ContextManager.Assemble(ctx, &AssembleRequest{
 				SessionKey: ts.sessionKey,
-				Budget:     ts.agent.ContextWindow,
+				Budget:     exec.execContextWindow(ts.agent),
 				MaxTokens:  ts.agent.MaxTokens,
 			}); asmErr == nil && asmResp != nil {
 				exec.history = asmResp.History
@@ -445,7 +445,7 @@ func (p *Pipeline) CallLLM(
 					}
 					return rebuilt
 				},
-				ts.agent.ContextWindow,
+				exec.execContextWindow(ts.agent),
 				exec.providerToolDefs,
 				ts.agent.MaxTokens,
 			)
@@ -462,7 +462,7 @@ func (p *Pipeline) CallLLM(
 					"retry":           retry,
 					"dropped_msgs":    dropped,
 					"remaining_msgs":  len(exec.history),
-					"context_window":  ts.agent.ContextWindow,
+					"context_window":  exec.execContextWindow(ts.agent),
 					"max_tokens":      ts.agent.MaxTokens,
 					"still_overlimit": !fit,
 				})
@@ -472,7 +472,7 @@ func (p *Pipeline) CallLLM(
 					"retry":               retry,
 					"history_msgs":        len(exec.history),
 					"protected_turn_msgs": len(protectedTurnTail),
-					"context_window":      ts.agent.ContextWindow,
+					"context_window":      exec.execContextWindow(ts.agent),
 					"max_tokens":          ts.agent.MaxTokens,
 				})
 			}

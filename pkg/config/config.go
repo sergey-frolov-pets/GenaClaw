@@ -405,6 +405,24 @@ type RoutingConfig struct {
 	Threshold  float64 `json:"threshold"`   // complexity score in [0,1]; score >= threshold → primary model
 }
 
+// SelectorConfig — настройки context-selector (Decider API).
+type SelectorConfig struct {
+	// Enabled — глобальный.master-switch; на сессию переключается /selector.
+	Enabled bool `json:"enabled"`
+	// Models — приоритетная цепочка бесплатных decider-моделей.
+	Models []string `json:"models,omitempty"`
+	// TimeoutMS — таймаут одного decider-вызова.
+	TimeoutMS int `json:"timeout_ms,omitempty"`
+	// DailyFreeCalls — дневной лимит бесплатных decider-вызовов
+	// (квота OpenRouter ~1000/сутки; дефолт 900 оставляет запас).
+	// При исчерпании: ход ведётся как complex → платная модель,
+	// раз в сутки уведомление в Telegram.
+	DailyFreeCalls int `json:"daily_free_calls,omitempty"`
+	// APIKeyEnv — имя переменной окружения с ключом OpenRouter
+	// (по умолчанию OPENROUTER_API_KEY).
+	APIKeyEnv string `json:"api_key_env,omitempty"`
+}
+
 // SubTurnConfig configures the SubTurn execution system.
 type SubTurnConfig struct {
 	MaxDepth              int `json:"max_depth"               env:"PICOCLAW_AGENTS_DEFAULTS_SUBTURN_MAX_DEPTH"`
@@ -453,6 +471,10 @@ type AgentDefaults struct {
 	MemoryDailyDays      int                `json:"memory_daily_days,omitempty" env:"PICOCLAW_AGENTS_DEFAULTS_MEMORY_DAILY_DAYS"`
 	MaxMediaSize         int                `json:"max_media_size,omitempty"         env:"PICOCLAW_AGENTS_DEFAULTS_MAX_MEDIA_SIZE"`
 	Routing              *RoutingConfig     `json:"routing,omitempty"`
+	// SelectorConfig — per-turn классификация вопроса через OpenRouter
+	// Decider (бесплатно): категория + специфика → основная модель,
+	// reasoning и размер контекстного окна. Ветка sess/20261209-selector-ctx.
+	Selector *SelectorConfig `json:"selector,omitempty"`
 	SteeringMode         string             `json:"steering_mode,omitempty"          env:"PICOCLAW_AGENTS_DEFAULTS_STEERING_MODE"`      // "one-at-a-time" (default) or "all"
 	MaxParallelTurns     int                `json:"max_parallel_turns,omitempty"     env:"PICOCLAW_AGENTS_DEFAULTS_MAX_PARALLEL_TURNS"` // Max concurrent turns (0 or 1 = sequential)
 	SubTurn              SubTurnConfig      `json:"subturn"                                                                                      envPrefix:"PICOCLAW_AGENTS_DEFAULTS_SUBTURN_"`
