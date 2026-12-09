@@ -81,6 +81,7 @@ func NewAgentLoop(
 		registry:          registry,
 		state:             stateManager,
 		fallback:          fallbackChain,
+		usageMeter:        newUsageMeter(cfg),
 		cmdRegistry:       commands.NewRegistry(commands.BuiltinDefinitions()),
 		evolution:         bridge,
 		steering:          newSteeringQueue(parseSteeringMode(cfg.Agents.Defaults.SteeringMode)),

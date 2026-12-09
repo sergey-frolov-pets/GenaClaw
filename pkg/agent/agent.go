@@ -9,6 +9,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -29,6 +30,7 @@ import (
 	"github.com/sipeed/picoclaw/pkg/session"
 	"github.com/sipeed/picoclaw/pkg/state"
 	"github.com/sipeed/picoclaw/pkg/tools"
+	"github.com/sipeed/picoclaw/pkg/usage"
 	"github.com/sipeed/picoclaw/pkg/utils"
 )
 
@@ -51,6 +53,7 @@ type AgentLoop struct {
 	running        atomic.Bool
 	contextManager ContextManager
 	fallback       *providers.FallbackChain
+	usageMeter     *usage.Meter
 	channelManager interfaces.ChannelManager
 	mediaStore     media.MediaStore
 	transcriber    asr.Transcriber
@@ -485,6 +488,7 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 			cfg.Agents.Defaults.BalanceGateThresholdUSD,
 		)),
 	)
+	al.usageMeter = newUsageMeter(cfg)
 
 	al.mu.Unlock()
 	al.refreshRuntimeEventLogger(cfg)
@@ -772,3 +776,39 @@ func (al *AgentLoop) deliveredViaMessageTool(
 // web_search tool removed. Used when native provider search is preferred.
 
 // Helper to extract provider from registry for cleanup
+
+// newUsageMeter builds the daily token counter. nil when the limit is off or
+// the workspace is unknown, so every caller can just check for nil.
+func newUsageMeter(cfg *config.Config) *usage.Meter {
+	if cfg == nil {
+		return nil
+	}
+	ws := strings.TrimSpace(cfg.Agents.Defaults.Workspace)
+	if ws == "" {
+		return nil
+	}
+	return usage.New(filepath.Join(ws, "state", "usage_daily.json"), cfg.Agents.Defaults.DailyTokenLimit)
+}
+
+// recordUsage adds one LLM response to the daily counter and warns once per
+// day when the configured limit is reached. Never blocks or fails the turn:
+// accounting must not break an answer.
+func (al *AgentLoop) recordUsage(u *providers.UsageInfo) {
+	if al == nil || u == nil || al.usageMeter == nil {
+		return
+	}
+	total, exceeded := al.usageMeter.Add(int64(u.PromptTokens), int64(u.CompletionTokens))
+	if !exceeded {
+		return
+	}
+	snap := al.usageMeter.Snapshot()
+	if snap.AlertedAt != "" {
+		return // уже предупреждали сегодня
+	}
+	al.usageMeter.MarkAlerted()
+	logger.WarnCF("usage", "Daily LLM token limit reached", map[string]any{
+		"total_tokens": total,
+		"limit":        snap.Limit,
+		"date":         snap.Date,
+	})
+}

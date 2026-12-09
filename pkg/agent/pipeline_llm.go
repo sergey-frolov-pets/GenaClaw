@@ -542,6 +542,7 @@ func (p *Pipeline) CallLLM(
 		ts.SetLastFinishReason(exec.response.FinishReason)
 		if exec.response.Usage != nil {
 			ts.SetLastUsage(exec.response.Usage)
+			al.recordUsage(exec.response.Usage)
 		}
 	}
 
@@ -581,13 +582,22 @@ func (p *Pipeline) CallLLM(
 			al.targetReasoningChannelID(ts.channel),
 		)
 	}
+	var promptTokens, completionTokens, totalTokens int
+	if exec.response.Usage != nil {
+		promptTokens = exec.response.Usage.PromptTokens
+		completionTokens = exec.response.Usage.CompletionTokens
+		totalTokens = exec.response.Usage.TotalTokens
+	}
 	al.emitEvent(
 		runtimeevents.KindAgentLLMResponse,
 		ts.eventMeta("runTurn", "turn.llm.response"),
 		LLMResponsePayload{
-			ContentLen:   len(exec.response.Content),
-			ToolCalls:    len(exec.response.ToolCalls),
-			HasReasoning: exec.response.Reasoning != "" || exec.response.ReasoningContent != "",
+			ContentLen:       len(exec.response.Content),
+			ToolCalls:        len(exec.response.ToolCalls),
+			HasReasoning:     exec.response.Reasoning != "" || exec.response.ReasoningContent != "",
+			PromptTokens:     promptTokens,
+			CompletionTokens: completionTokens,
+			TotalTokens:      totalTokens,
 		},
 	)
 
@@ -958,6 +968,7 @@ func (p *Pipeline) retryEmptyAnswer(
 		}
 		if resp.Usage != nil {
 			ts.SetLastUsage(resp.Usage)
+			p.al.recordUsage(resp.Usage)
 		}
 		ts.SetLastFinishReason(resp.FinishReason)
 		return content, true

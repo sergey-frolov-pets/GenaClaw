@@ -271,6 +271,15 @@ func appendRuntimeEventPayloadSummary(fields map[string]any, payload any) {
 		fields["content_len"] = payload.ContentLen
 		fields["tool_calls"] = payload.ToolCalls
 		fields["has_reasoning"] = payload.HasReasoning
+		if payload.PromptTokens > 0 {
+			fields["prompt_tokens"] = payload.PromptTokens
+		}
+		if payload.CompletionTokens > 0 {
+			fields["completion_tokens"] = payload.CompletionTokens
+		}
+		if payload.TotalTokens > 0 {
+			fields["total_tokens"] = payload.TotalTokens
+		}
 	case LLMRetryPayload:
 		fields["attempt"] = payload.Attempt
 		fields["max_retries"] = payload.MaxRetries

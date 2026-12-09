@@ -466,6 +466,10 @@ type AgentDefaults struct {
 	// BalanceGateThresholdUSD blocks providers whose last known balance
 	// (state/model_balance.json) is below this value. 0 disables the gate.
 	BalanceGateThresholdUSD float64 `json:"balance_gate_threshold_usd,omitempty" env:"PICOCLAW_AGENTS_DEFAULTS_BALANCE_GATE_THRESHOLD_USD"`
+	// DailyTokenLimit warns (log + Telegram via token_guard) when the day's
+	// total LLM tokens reach this value. Only a warning: turns are not blocked.
+	// 0 disables accounting. Состояние — state/usage_daily.json.
+	DailyTokenLimit int64 `json:"daily_token_limit,omitempty" env:"PICOCLAW_AGENTS_DEFAULTS_DAILY_TOKEN_LIMIT"`
 }
 
 const DefaultMaxMediaSize = 20 * 1024 * 1024 // 20 MB
