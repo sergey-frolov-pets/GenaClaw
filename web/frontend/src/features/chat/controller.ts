@@ -5,7 +5,11 @@ import {
   loadSessionMessages,
   mergeHistoryMessages,
 } from "@/features/chat/history"
-import { type PicoMessage, handlePicoMessage } from "@/features/chat/protocol"
+import {
+  type PicoMessage,
+  processSingleFrame,
+  resetSeenMessageIds,
+} from "@/features/chat/protocol"
 import {
   clearStoredSessionId,
   generateSessionId,
@@ -33,6 +37,9 @@ let connectionGeneration = 0
 let reconnectTimer: number | null = null
 let reconnectAttempts = 0
 let shouldMaintainConnection = false
+// lastSeenFrame stores the timestamp of the most recently processed frame so we
+// can ask the server for frames newer than it after a reconnect.
+let lastSeenFrameTime = 0
 
 function clearReconnectTimer() {
   if (reconnectTimer !== null) {
@@ -164,6 +171,12 @@ export async function connectChat() {
       updateChatStore({ connectionState: "connected" })
       isConnecting = false
       reconnectAttempts = 0
+
+      // Ask the server for frames we missed during disconnect.
+      const resumePayload: Record<string, unknown> = { since: lastSeenFrameTime }
+      socket.send(
+        JSON.stringify({ type: "turn.resume", id: `resume-${Date.now()}`, payload: resumePayload }),
+      )
     }
 
     socket.onmessage = (event) => {
@@ -182,7 +195,14 @@ export async function connectChat() {
 
       try {
         const message = JSON.parse(event.data) as PicoMessage
-        handlePicoMessage(message, sessionId)
+        // Track the latest non-replay frame timestamp for future reconnects.
+        if (message.type !== "turn.resume" && message.type !== "message.history") {
+          const ts = message.timestamp !== undefined ? Number(message.timestamp) : 0
+          if (ts > lastSeenFrameTime) {
+            lastSeenFrameTime = ts < 1e12 ? ts * 1000 : ts
+          }
+        }
+        processSingleFrame(message, sessionId)
       } catch {
         console.warn("Non-JSON message from pico:", event.data)
       }
@@ -390,6 +410,7 @@ export async function switchChatSession(sessionId: string) {
 
     disconnectChatInternal({ clearDesiredConnection: false })
     setActiveSessionId(sessionId)
+    resetSeenMessageIds()
     updateChatStore({
       messages: historyMessages,
       isTyping: false,

@@ -19,6 +19,11 @@ export interface PicoMessage {
   payload?: Record<string, unknown>
 }
 
+// seenMessageIds prevents duplicate messages when the server replays missed
+// frames after a WebSocket reconnect. Limited to avoid unbounded growth.
+const MAX_SEEN_IDS = 5000
+const seenMessageIds = new Set<string>()
+
 function parseAttachments(
   payload: Record<string, unknown>,
 ): ChatAttachment[] | undefined {
@@ -93,14 +98,40 @@ function parseModelName(payload: Record<string, unknown>): string | undefined {
   return modelName || undefined
 }
 
-export function handlePicoMessage(
+// Reset seen IDs when switching sessions to avoid cross-session false positives.
+export function resetSeenMessageIds() {
+  seenMessageIds.clear()
+}
+
+export function processSingleFrame(
   message: PicoMessage,
   expectedSessionId: string,
 ) {
   if (message.session_id && message.session_id !== expectedSessionId) {
     return
   }
+  const payload = message.payload || {}
+  // Deduplicate by payload message_id (the actual chat message ID), not the frame id.
+  const msgId = typeof payload.message_id === "string" ? payload.message_id : ""
+  if (msgId && message.type !== "typing.start" && message.type !== "typing.stop") {
+    if (seenMessageIds.has(msgId)) {
+      return
+    }
+    seenMessageIds.add(msgId)
+    if (seenMessageIds.size > MAX_SEEN_IDS) {
+      const first = seenMessageIds.values().next().value
+      if (first !== undefined) {
+        seenMessageIds.delete(first)
+      }
+    }
+  }
+  dispatchPicoMessage(message, expectedSessionId)
+}
 
+function dispatchPicoMessage(
+  message: PicoMessage,
+  expectedSessionId: string,
+) {
   const payload = message.payload || {}
 
   switch (message.type) {
@@ -244,6 +275,18 @@ export function handlePicoMessage(
 
     case "pong":
       break
+
+    case "turn.resume":
+    case "message.history": {
+      // Server reply to our turn.resume request — contains an array of missed frames.
+      const frames = payload.frames as PicoMessage[] | undefined
+      if (Array.isArray(frames)) {
+        for (const frame of frames) {
+          processSingleFrame(frame, expectedSessionId)
+        }
+      }
+      break
+    }
 
     default:
       console.log("Unknown pico message type:", message.type)
