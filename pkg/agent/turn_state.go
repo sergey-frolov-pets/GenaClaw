@@ -209,6 +209,10 @@ type turnState struct {
 	turnID            string
 	agentID           string
 	sessionKey        string
+	// selDecision / selDecisionSet — кэш решения context-selector на ход
+	// (ленивая классификация, один вызов Decider на ход).
+	selDecision    *selectorDecision
+	selDecisionSet bool
 	activeSkills      []string
 	attemptedSkills   []string
 	skillContextTrace []SkillContextSnapshot

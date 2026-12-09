@@ -19,10 +19,23 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 
 	var history []providers.Message
 	var summary string
+	// context-selector (sess/20261209-selector-ctx): per-turn классификация
+	// через Decider подменяет выбор модели и окно хода. Вызывается до
+	// Assemble/Compact, чтобы суженное окно действовало на весь setup. Fail-open.
+	turnWindow := 0 // 0 = использовать ts.agent.ContextWindow как раньше
+	if sd := p.al.selectWithSelector(ts, ts.userMessage); sd != nil {
+		if _, _, ok, win := p.al.applySelectorCandidates(p.Cfg, sd); ok {
+			turnWindow = win
+		}
+	}
+	setupWindow := ts.agent.ContextWindow
+	if turnWindow > 0 {
+		setupWindow = turnWindow
+	}
 	if !ts.opts.NoHistory {
 		if resp, err := p.ContextManager.Assemble(ctx, &AssembleRequest{
 			SessionKey: ts.sessionKey,
-			Budget:     ts.agent.ContextWindow,
+			Budget:     setupWindow,
 			MaxTokens:  ts.agent.MaxTokens,
 		}); err == nil && resp != nil {
 			history = resp.History
@@ -48,13 +61,13 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 
 	if !ts.opts.NoHistory {
 		toolDefs := filterToolsByTurnProfile(ts.agent.Tools.ToProviderDefs(), ts.profile)
-		if isOverContextBudget(ts.agent.ContextWindow, messages, toolDefs, ts.agent.MaxTokens) {
+		if isOverContextBudget(setupWindow, messages, toolDefs, ts.agent.MaxTokens) {
 			logger.WarnCF("agent", "Proactive compression: context budget exceeded before LLM call",
 				map[string]any{"session_key": ts.sessionKey})
 			if err := p.ContextManager.Compact(ctx, &CompactRequest{
 				SessionKey: ts.sessionKey,
 				Reason:     ContextCompressReasonProactive,
-				Budget:     ts.agent.ContextWindow,
+				Budget:     setupWindow,
 			}); err != nil {
 				logger.WarnCF("agent", "Proactive compact failed", map[string]any{
 					"session_key": ts.sessionKey,
@@ -64,7 +77,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			ts.refreshRestorePointFromSession(ts.agent)
 			if resp, err := p.ContextManager.Assemble(ctx, &AssembleRequest{
 				SessionKey: ts.sessionKey,
-				Budget:     ts.agent.ContextWindow,
+				Budget:     setupWindow,
 				MaxTokens:  ts.agent.MaxTokens,
 			}); err == nil && resp != nil {
 				history = resp.History
@@ -91,7 +104,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 					}
 					return resolveMediaRefs(rebuilt, p.MediaStore, maxMediaSize, rebuiltCurrentTurnStart)
 				},
-				ts.agent.ContextWindow,
+				setupWindow,
 				toolDefs,
 				ts.agent.MaxTokens,
 			)
@@ -100,7 +113,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 					"session_key":     ts.sessionKey,
 					"dropped_msgs":    dropped,
 					"remaining_msgs":  len(history),
-					"context_window":  ts.agent.ContextWindow,
+					"context_window":  setupWindow,
 					"max_tokens":      ts.agent.MaxTokens,
 					"still_overlimit": !fit,
 				})
@@ -109,7 +122,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 					"after proactive compaction rebuild", map[string]any{
 					"session_key":    ts.sessionKey,
 					"history_msgs":   len(history),
-					"context_window": ts.agent.ContextWindow,
+					"context_window": setupWindow,
 					"max_tokens":     ts.agent.MaxTokens,
 				})
 			}
@@ -128,11 +141,10 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	}
 
 	activeCandidates, activeModel, usedLight := p.al.selectCandidates(ts.agent, ts.userMessage, messages)
-	// context-selector (sess/20261209-selector-ctx): per-turn классификация
-	// через Decider подменяет выбор модели и окно хода. Fail-open.
-	turnWindow := 0 // 0 = использовать ts.agent.ContextWindow как раньше
-	if sd := p.al.selectWithSelector(ts.userMessage); sd != nil {
-		if selCand, selModel, ok, win := p.al.applySelectorCandidates(p.Cfg, sd, ts.agent); ok {
+	// context-selector: решение уже получено в начале SetupTurn (до
+	// Assemble/Compact, чтобы окно действовало на весь setup). Fail-open.
+	if sd := p.al.selectWithSelector(ts, ts.userMessage); sd != nil {
+		if selCand, selModel, ok, win := p.al.applySelectorCandidates(p.Cfg, sd); ok {
 			activeCandidates, activeModel = selCand, selModel
 			usedLight = false
 			turnWindow = win
