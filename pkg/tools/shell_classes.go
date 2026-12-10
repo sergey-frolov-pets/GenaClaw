@@ -139,6 +139,14 @@ var commandClassDefs = []commandClass{
 		`\bkillall\b`,
 		`\bkill\s+(-[0-9]+\s+)?-1\b`,
 	),
+	// System binary / service file replacement: installing a new executable
+	// or unit file while a service may be running can break a live system
+	// (case 10.12.2026: test build overwrote /usr/local/bin/picoclaw and the
+	// running process died with "Text file busy"). Asks for /approve.
+	mustClasses("system-binary", PolicyAsk,
+		`(^|[^-\w/])\b(cp|mv|install|tee)\b[^|;&]*(/usr/(local/)?bin/|/usr/sbin/|/etc/systemd/system/|/lib/systemd/system/|/usr/lib/systemd/system/)`,
+		`(^|[^-\w/])\b(cp|mv|install|tee)\b[^|;&]*\s+(/usr/(local/)?bin|/usr/sbin|/etc/systemd/system|/lib/systemd/system|/usr/lib/systemd/system)\s*($|[|;&\s])`,
+	),
 
 	// Heredocs are not dangerous by themselves: the body is checked against the
 	// same class list, so `cat <<EOF ... rm -rf / ... EOF` still asks.
