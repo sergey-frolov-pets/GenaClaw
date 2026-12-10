@@ -43,7 +43,7 @@ func (s *Selector) DecideForQuestion(ctx context.Context, question string) *Deci
 		// полное окно, reasoning. Уведомление шлёт вызывающий по NotifyQuota.
 		pol := defaultPolicy()
 		pol.QuotaExhausted = true
-		d := pol.Decide(0, 0, SpecFact)
+		d := pol.Decide(0, 0, SpecFact, 0)
 		return &d
 	}
 
@@ -55,12 +55,12 @@ func (s *Selector) DecideForQuestion(ctx context.Context, question string) *Deci
 
 	spec := detectSpec(question)
 	pol := defaultPolicy()
-	d := pol.Decide(res.ContextScore, res.Confidence, spec)
+	d := pol.Decide(res.ContextScore, res.Confidence, spec, res.ReasoningNoul)
 	if d.RetryWithBackup {
 		// flash не уверена на сложном — переспрос второй моделью цепочки
 		if res2, _ := s.client.SelectChain(ctx, DefaultModels[1:2], Question{Text: question}); res2 != nil {
 			s.recordUsage(res2)
-			d = pol.Decide(res2.ContextScore, res2.Confidence, spec)
+			d = pol.Decide(res2.ContextScore, res2.Confidence, spec, res2.ReasoningNoul)
 		}
 	}
 	return &d

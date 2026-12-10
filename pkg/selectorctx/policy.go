@@ -40,8 +40,9 @@ func defaultPolicy() Policy {
 	}
 }
 
-// Decide — карта score/conf/spec → решение.
-func (p Policy) Decide(score, conf float64, spec Spec) Decision {
+// Decide — карта score/conf/spec → решение. noul — уверенность decider'а,
+// что нужен reasoning (>0.5 → reasoning on, окно +1 шаг).
+func (p Policy) Decide(score, conf float64, spec Spec, noul float64) Decision {
 	cat := classifyScore(score)
 
 	// Квота бесплатных decider-вызовов исчерпана: не блокируем ход —
@@ -84,13 +85,18 @@ func (p Policy) Decide(score, conf float64, spec Spec) Decision {
 	default:
 		window = 0 // полное окно
 	}
+	if window > 0 && noul > 0.5 {
+		window *= 2 // окно +1 шаг
+	}
+	// noul > 0.5 → reasoning нужен независимо от категории.
+	reasoning := cat == CatComplex || noul > 0.5
 
 	return Decision{
 		Category:        cat,
 		Spec:            spec,
 		ModelName:       firstOrDefault(models),
 		Fallbacks:       tailOrDefault(models),
-		Reasoning:       cat == CatComplex,
+		Reasoning:       reasoning,
 		WindowTokens:    window,
 		RetryWithBackup: retry,
 	}
