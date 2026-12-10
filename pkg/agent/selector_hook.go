@@ -91,7 +91,7 @@ func (al *AgentLoop) selectWithSelectorUncached(userMsg string) *selectorDecisio
 	}
 	if d.NotifyQuota {
 		logger.WarnCF("agent", "selector: бесплатные decider-вызовы на сутки исчерпаны, ход ведётся платной моделью", map[string]any{
-			"model":  d.ModelName,
+			"model":    d.ModelName,
 			"category": string(d.Category),
 		})
 	}

@@ -76,5 +76,13 @@ func splitKnownProviderModel(model string) (provider, modelID string) {
 	if !IsSupportedModelProvider(provider) {
 		return "", ""
 	}
-	return NormalizeProvider(provider), modelID
+	normalized := NormalizeProvider(provider)
+	// OpenRouter vendor-alias case: the prefix is a model vendor on
+	// OpenRouter (e.g. perplexity), not the provider itself. OpenRouter
+	// addresses models as "vendor/model" (selectorctx returns perplexity/pplx-*),
+	// so keep the full raw id. Other aliases (azure, qwen...) keep the strip.
+	if normalized == "openrouter" && !strings.EqualFold(provider, normalized) {
+		return normalized, strings.TrimSpace(model)
+	}
+	return normalized, modelID
 }

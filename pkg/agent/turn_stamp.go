@@ -133,7 +133,6 @@ func (ts *turnState) clearTurnStamp() {
 	}
 }
 
-
 func (s *turnStampStore) turnFor(sessionKey string) string {
 	if s == nil || !s.enabled {
 		return ""

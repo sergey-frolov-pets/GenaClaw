@@ -73,7 +73,7 @@ type TurnCheckpointStore struct {
 
 // Рубильник и сроки — через окружение, чтобы отключить чекпойнт без пересборки.
 const (
-	envTurnCheckpoint         = "PICOCLAW_TURN_CHECKPOINT"          // off|0|false — выключить
+	envTurnCheckpoint         = "PICOCLAW_TURN_CHECKPOINT"           // off|0|false — выключить
 	envTurnCheckpointKeepDays = "PICOCLAW_TURN_CHECKPOINT_KEEP_DAYS" // дней хранить (по умолчанию 7)
 	envTurnResume             = "PICOCLAW_TURN_RESUME"               // off|0|false — не возобновлять
 	envTurnResumeMaxTurns     = "PICOCLAW_TURN_RESUME_MAX_TURNS"     // попыток возобновления (по умолчанию 1)
