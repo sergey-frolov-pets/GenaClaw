@@ -88,7 +88,13 @@ func ResolveModelConfig(cfg *config.Config, model string) (*config.ModelConfig, 
 	clone := *providerTemplate
 	clone.ModelName = model
 	clone.Provider = NormalizeProvider(ref.Provider)
+	// Vendor-prefixed models (selectorctx returns e.g. "perplexity/pplx-*"):
+	// ref.Provider resolved via alias, so ref.Model lost its vendor prefix.
+	// OpenRouter addresses models as "vendor/model" — keep the full raw id.
 	clone.Model = ref.Model
+	if ref.Provider != clone.Provider && clone.Provider == "openrouter" {
+		clone.Model = model
+	}
 	clone.Fallbacks = nil
 	clone.RPM = 0
 	clone.MaxTokensField = ""

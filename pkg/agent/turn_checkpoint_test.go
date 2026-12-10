@@ -146,10 +146,10 @@ func TestTurnCheckpointDisabledWithoutWorkspace(t *testing.T) {
 
 func TestSafeSessionFile(t *testing.T) {
 	cases := map[string]string{
-		"":                    "unknown",
-		"pico:sess-1":         "pico_sess-1",
-		"telegram/1234":       "telegram_1234",
-		"../etc/passwd":       "__etc_passwd",
+		"":              "unknown",
+		"pico:sess-1":   "pico_sess-1",
+		"telegram/1234": "telegram_1234",
+		"../etc/passwd": "__etc_passwd",
 	}
 	for in, want := range cases {
 		if got := safeSessionFile(in); got != want {

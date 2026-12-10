@@ -1376,13 +1376,13 @@ func TestNewAgentInstance_ExplicitEmptyToolsFieldBlocksAllTools(t *testing.T) {
 
 func TestNewAgentInstance_PerModelContextWindowOverride(t *testing.T) {
 	tests := []struct {
-		name      string
-		modelCtx  int
-		modelMax  int
-		defCtx    int
-		defMax    int
-		wantCtx   int
-		wantMax   int
+		name     string
+		modelCtx int
+		modelMax int
+		defCtx   int
+		defMax   int
+		wantCtx  int
+		wantMax  int
 	}{
 		{
 			name:     "model override wins over defaults",
