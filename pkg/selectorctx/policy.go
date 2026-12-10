@@ -32,10 +32,10 @@ type Policy struct {
 func defaultPolicy() Policy {
 	return Policy{
 		Models: ModelPolicy{
-			Simple:  []string{"or-qwen-flash", "zai-glm-5.3-flash"},
-			Medium:  []string{"or-qwen-flash", "ds-flash"},
+			Simple:  []string{"perplexity/pplx-decider-flash-v1.3:free", "antdigital/lingdt-decision-fast-1.0:free", "perplexity/pplx-decider-v1.3:free"},
+			Medium:  []string{"perplexity/pplx-decider-flash-v1.3:free", "ds-flash"},
 			Complex: []string{"ds-pro", "kimi-k2.7-code", "kimi-k2.6"},
-			Image:   []string{"or-qwen-flash", "ds-pro"},
+			Image:   []string{"perplexity/pplx-decider-flash-v1.3:free", "ds-pro"},
 		},
 	}
 }
