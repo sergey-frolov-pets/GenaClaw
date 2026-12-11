@@ -96,7 +96,7 @@ func TestDecideForQuestion_VariousComplexity(t *testing.T) {
 				t.Errorf("model = %q, want ds-pro", d.ModelName)
 			}
 			// Простое → light-модель.
-			if tc.wantCat == CatSimple && d.ModelName != "perplexity/pplx-decider-flash-v1.3:free" {
+			if tc.wantCat == CatSimple && d.ModelName != "pplx-decider-flash-v1.3" {
 				t.Errorf("model = %q, want pplx-decider-flash", d.ModelName)
 			}
 		})
@@ -115,7 +115,7 @@ func TestDecideForQuestion_SpecDetect(t *testing.T) {
 		t.Errorf("spec = %q, want image", d.Spec)
 	}
 	// image → image-модели даже при среднем score
-	if got := d.ModelName; got != "perplexity/pplx-decider-flash-v1.3:free" {
+	if got := d.ModelName; got != "pplx-decider-flash-v1.3" {
 		t.Errorf("image model = %q, want pplx-decider-flash", got)
 	}
 }

@@ -12,6 +12,7 @@ type Selector struct {
 	client    *Client
 	path      string // путь к state/selector_usage.json
 	dailyFree int    // дневной лимит бесплатных вызовов (0 = без лимита)
+	models    []string // цепочка decider-моделей из конфига
 }
 
 // NewSelector создаёт селектор. models — цепочка decider-моделей
@@ -28,6 +29,7 @@ func NewSelector(apiKey, statePath string, dailyFree int, models []string, timeo
 		client:    &Client{APIKey: apiKey, Timeout: to},
 		path:      statePath,
 		dailyFree: dailyFree,
+		models:    models,
 	}
 }
 
@@ -47,7 +49,7 @@ func (s *Selector) DecideForQuestion(ctx context.Context, question string) *Deci
 		return &d
 	}
 
-	res, _ := s.client.SelectChain(ctx, nil, Question{Text: question})
+	res, _ := s.client.SelectChain(ctx, s.models, Question{Text: question})
 	if res == nil {
 		return nil // fail-open
 	}
@@ -58,7 +60,13 @@ func (s *Selector) DecideForQuestion(ctx context.Context, question string) *Deci
 	d := pol.Decide(res.ContextScore, res.Confidence, spec, res.ReasoningNoul)
 	if d.RetryWithBackup {
 		// flash не уверена на сложном — переспрос второй моделью цепочки
-		if res2, _ := s.client.SelectChain(ctx, DefaultModels[1:2], Question{Text: question}); res2 != nil {
+		var rest []string
+		if len(s.models) > 1 {
+			rest = s.models[1:2]
+		} else {
+			rest = DefaultModels[1:2]
+		}
+		if res2, _ := s.client.SelectChain(ctx, rest, Question{Text: question}); res2 != nil {
 			s.recordUsage(res2)
 			d = pol.Decide(res2.ContextScore, res2.Confidence, spec, res2.ReasoningNoul)
 		}

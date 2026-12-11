@@ -1,6 +1,8 @@
 // Package selectorctx выбирает per-turn: категорию вопроса, основную
 // модель (с фоллбеками «лучшая бесплатная → вторая бесплатная → платная»),
-// reasoning и размер контекстного окна — через OpenRouter Decider API.
+// reasoning и размер контекстного окна — через Perplexity Decider API
+// (нативный эндпоинт https://api.perplexity.ai/v1/decisions, схема
+// идентична OpenRouter alpha/decisions — проверено 2026-12-11).
 // Любая ошибка → fail-open: поведение как без селектора.
 package selectorctx
 
@@ -13,15 +15,15 @@ import (
 	"time"
 )
 
-const defaultBaseURL = "https://openrouter.ai/api/alpha/decisions"
+const defaultBaseURL = "https://api.perplexity.ai/v1/decisions"
 
-// DefaultModels — приоритетная цепочка бесплатных decider-моделей
-// (протестировано 2026-12-09). При исчерпании бесплатной квоты OpenRouter
-// вызывающий код переходит на платную основную модель.
+// DefaultModels — приоритетная цепочка decider-моделей Perplexity
+// (протестировано 2026-12-11: flash 140 мс, noul и score работают).
+// При ошибке/исчерпании квоты вызывающий код переходит на платную
+// основную модель.
 var DefaultModels = []string{
-	"perplexity/pplx-decider-flash-v1.3:free", // 4.5B, 175–250 мс
-	"antdigital/lingdt-decision-fast-1.0:free", // 590–605 мс, увереннее на сложном
-	"perplexity/pplx-decider-v1.3:free",        // 26B, общая квота с flash
+	"pplx-decider-flash-v1.3", // 4.5B, ~140 мс напрямую
+	"pplx-decider-v1.3",       // 26B, общий ключ/квота
 }
 
 // Client — HTTP-клиент Decider API.

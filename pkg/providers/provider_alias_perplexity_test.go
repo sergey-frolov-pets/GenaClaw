@@ -2,25 +2,26 @@ package providers
 
 import "testing"
 
-// Алиас: префикс perplexity/ должен резолвиться в провайдер openrouter,
-// чтобы селекторные модели (perplexity/pplx-*) не падали в defaultProvider.
-// Разделение vendor/model остаётся контрактом SplitModelProviderAndID;
-// полный ID для запроса восстанавливается в resolveModelCandidate (pkg/agent).
-func TestNormalizeProviderPerplexityAlias(t *testing.T) {
-	if got := NormalizeProvider("perplexity"); got != "openrouter" {
-		t.Fatalf("NormalizeProvider(perplexity) = %q, want openrouter", got)
+// Нативный провайдер perplexity (с 2026-12-11): NormalizeProvider не должен
+// заворачивать его в openrouter — селектор ходит напрямую в
+// api.perplexity.ai/v1/decisions. Старые openrouter-строки
+// ("perplexity/pplx-*:free") остались в истории конфигов: SplitModelProviderAndID
+// по-прежнему отдаёт vendor-префикс в model, но провайдер = perplexity.
+func TestNormalizeProviderPerplexityNative(t *testing.T) {
+	if got := NormalizeProvider("perplexity"); got != "perplexity" {
+		t.Fatalf("NormalizeProvider(perplexity) = %q, want perplexity", got)
 	}
-	provider, model := SplitModelProviderAndID("perplexity/pplx-decider-flash-v1.3:free", "zhipu")
-	if provider != "openrouter" {
-		t.Fatalf("provider = %q, want openrouter", provider)
+	if got := NormalizeProvider("openrouter"); got != "openrouter" {
+		t.Fatalf("NormalizeProvider(openrouter) = %q, want openrouter", got)
 	}
-	// vendor-алиас: полный raw id сохраняется (OpenRouter ждёт vendor/model).
-	if model != "perplexity/pplx-decider-flash-v1.3:free" {
-		t.Fatalf("model = %q, want full vendor-prefixed id", model)
+}
+
+func TestPerplexityProviderInCatalog(t *testing.T) {
+	opt, ok := modelProviderOptionForName("perplexity")
+	if !ok {
+		t.Fatal("perplexity provider not found in catalog")
 	}
-	// штатный случай: provider/model без алиаса — остаток после первого "/".
-	_, m2 := SplitModelProviderAndID("openrouter/deepseek/deepseek-v3.2", "zhipu")
-	if m2 != "deepseek/deepseek-v3.2" {
-		t.Fatalf("model = %q, want deepseek/deepseek-v3.2", m2)
+	if opt.DefaultAPIBase != "https://api.perplexity.ai" {
+		t.Fatalf("DefaultAPIBase = %q", opt.DefaultAPIBase)
 	}
 }

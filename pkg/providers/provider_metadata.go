@@ -108,6 +108,23 @@ var modelProviderOptionsByName = map[string]ModelProviderOption{
 		},
 		httpAPI: true,
 	},
+	"perplexity": {
+		ID:                  "perplexity",
+		DisplayName:         "Perplexity",
+		IconSlug:            "perplexity",
+		Domain:              "perplexity.ai",
+		DefaultAPIBase:      "https://api.perplexity.ai",
+		CreateAllowed:       true,
+		DefaultModelAllowed: true,
+		SupportsFetch:       true,
+		Priority:            70,
+		CommonModels: []string{
+			"pplx-decider-flash",
+			"pplx-decider",
+			"sonar-pro",
+		},
+		httpAPI: true,
+	},
 	"qwen-portal": {
 		ID:                  "qwen-portal",
 		DisplayName:         "Qwen",
