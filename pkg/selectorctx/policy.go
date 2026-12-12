@@ -33,7 +33,7 @@ func defaultPolicy() Policy {
 	return Policy{
 		Models: ModelPolicy{
 			Simple:  []string{"pplx-decider-flash-v1.3", "pplx-decider-v1.3"},
-			Medium:  []string{"pplx-decider-flash-v1.3", "ds-flash"},
+			Medium:  []string{"pplx-decider-flash-v1.3", "deepseek-flash"},
 			Complex: []string{"ds-pro", "kimi-k2.7-code", "kimi-k2.6"},
 			Image:   []string{"pplx-decider-flash-v1.3", "ds-pro"},
 		},

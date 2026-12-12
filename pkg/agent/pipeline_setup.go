@@ -151,11 +151,13 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 		}
 	} else if p.al.selectorEnabledForTurn() {
 		// decider недоступен при включённом селекторе (упала цепочка/
-		// нет ключа/квота без решения) — фоллбек на ds-flash, ход
-		// не блокируется. При выключенном селекторе ничего не делаем.
-		if fb := resolveModelCandidates(p.Cfg, p.Cfg.Agents.Defaults.Provider, "ds-flash", nil); len(fb) > 0 {
-			logger.InfoCF("agent", "selector: decider недоступен — фоллбек на ds-flash", nil)
-			activeCandidates, activeModel = fb, "ds-flash"
+		// нет ключа/квота без решения) — фоллбек на дефолтную модель
+		// агента (та же цепочка, что при выключенном селекторе), ход
+		// не блокируется. sess/20261212-selector-skip-fallback: было
+		// захардкожено "ds-flash" — модели нет в конфиге → 400 1211.
+		if cand, _, ok2 := p.al.selectCandidates(ts.agent, ts.userMessage, messages); ok2 && len(cand) > 0 {
+			logger.InfoCF("agent", "selector: decider недоступен — фоллбек на дефолтную модель агента", nil)
+			activeCandidates, activeModel = cand, ts.agent.Model
 			usedLight = false
 			turnWindow = 0
 		}
