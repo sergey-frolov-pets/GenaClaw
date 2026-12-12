@@ -64,6 +64,10 @@ type Runtime struct {
 	SwitchChannel      func(value string) error
 	ClearHistory       func() error
 	ReloadConfig       func() error
+	// Selector* — управление context-selector из чата (/selector on|off|check).
+	SelectorGet   func() (enabled bool, models []string)
+	SelectorSet   func(enabled bool) error
+	SelectorCheck func() (string, error)
 	// Checkpoints is the file snapshot store used by the /restore command.
 	Checkpoints    *checkpoint.Store
 	StopActiveTurn func() (StopResult, error)

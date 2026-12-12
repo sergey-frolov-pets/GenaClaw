@@ -84,6 +84,7 @@ type AgentLoop struct {
 	activeReqCount int
 
 	reloadFunc func() error
+	configPath  string
 
 	providerFactory func(*config.ModelConfig) (providers.LLMProvider, string, error)
 }

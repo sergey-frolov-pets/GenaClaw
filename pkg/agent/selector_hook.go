@@ -2,10 +2,12 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/sipeed/picoclaw/pkg/config"
 	"github.com/sipeed/picoclaw/pkg/logger"
@@ -118,11 +120,39 @@ func (al *AgentLoop) applySelectorCandidates(
 	if d == nil || d.ModelName == "" {
 		return nil, "", false, 0
 	}
-	resolved := resolveModelCandidates(cfg, cfg.Agents.Defaults.Provider, d.ModelName, d.Fallbacks)
+	// sess/20261212-selector-skip-fallback: decider-модели — только для
+	// классификации, не для ответа (Perplexity отвечает 400 Unknown Model).
+	// Убираем их из решения целиком: и из основной модели, и из fallbacks.
+	// Если после фильтра пусто — селектор пропускается (fail-open):
+	// ход ведётся дефолтной цепочкой.
+	isDecider := func(m string) bool {
+		return strings.Contains(strings.ToLower(m), "decider")
+	}
+	primary := d.ModelName
+	if isDecider(primary) {
+		logger.WarnCF("agent", "selector: решение указывает decider-модель как основную — пропускаю селектор, хожу дефолтной цепочкой", map[string]any{
+			"model":    primary,
+			"category": string(d.Category),
+		})
+		return nil, "", false, 0
+	}
+	fallbacks := make([]string, 0, len(d.Fallbacks))
+	for _, m := range d.Fallbacks {
+		if !isDecider(m) {
+			fallbacks = append(fallbacks, m)
+		}
+	}
+	if len(d.Fallbacks) != len(fallbacks) {
+		logger.WarnCF("agent", "selector: decider-модели убраны из fallbacks решения", map[string]any{
+			"primary": primary,
+			"kept":    fallbacks,
+		})
+	}
+	resolved := resolveModelCandidates(cfg, cfg.Agents.Defaults.Provider, primary, fallbacks)
 	if len(resolved) == 0 {
 		return nil, "", false, 0
 	}
-	return resolved, d.ModelName, true, d.WindowTokens
+	return resolved, primary, true, d.WindowTokens
 }
 
 // execContextWindow — окно для CallLLM: переопределение от context-selector
@@ -132,4 +162,19 @@ func (exec *turnExecution) execContextWindow(agent *AgentInstance) int {
 		return exec.turnWindow
 	}
 	return agent.ContextWindow
+}
+
+// selectorCheckModels — проверка доступности decider-моделей для /selector check.
+func (al *AgentLoop) selectorCheckModels() (string, error) {
+	sel := al.getSelector()
+	if sel == nil {
+		return "", fmt.Errorf("selector disabled or no API key")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	sc := al.selectorConfig()
+	if sc == nil {
+		return "", fmt.Errorf("selector config missing")
+	}
+	return al.getSelector().Client().CheckModels(ctx, sc.Models)
 }

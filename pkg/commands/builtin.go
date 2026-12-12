@@ -15,6 +15,7 @@ func BuiltinDefinitions() []Definition {
 		btwCommand(),
 		switchCommand(),
 		checkCommand(),
+		selectorCommand(),
 		clearCommand(),
 		contextCommand(),
 		subagentsCommand(),

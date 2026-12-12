@@ -290,6 +290,34 @@ func (al *AgentLoop) buildCommandsRuntime(
 		}
 		return al.reloadFunc()
 	}
+	// Selector* — управление context-selector из чата (/selector on|off|check).
+	rt.SelectorGet = func() (bool, []string) {
+		sc := al.selectorConfig()
+		if sc == nil {
+			return false, nil
+		}
+		return sc.Enabled, sc.Models
+	}
+	rt.SelectorSet = func(enabled bool) error {
+		if al.configPath == "" {
+			return fmt.Errorf("config path not configured")
+		}
+		cfg := al.GetConfig()
+		if cfg == nil {
+			return fmt.Errorf("config not loaded")
+		}
+		if cfg.Agents.Defaults.Selector == nil {
+			cfg.Agents.Defaults.Selector = &config.SelectorConfig{}
+		}
+		cfg.Agents.Defaults.Selector.Enabled = enabled
+		if err := config.SaveConfig(al.configPath, cfg); err != nil {
+			return fmt.Errorf("failed to save config: %w", err)
+		}
+		return nil
+	}
+	rt.SelectorCheck = func() (string, error) {
+		return al.selectorCheckModels()
+	}
 	if agent != nil {
 		if agent.ContextBuilder != nil {
 			rt.ListSkillNames = agent.ContextBuilder.ListSkillNames

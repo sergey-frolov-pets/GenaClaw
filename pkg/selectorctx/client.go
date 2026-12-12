@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -191,4 +192,43 @@ func (c *Client) baseURL() string {
 		return c.BaseURL
 	}
 	return defaultBaseURL
+}
+
+// CheckModels — пинг каждой decider-модели коротким запросом.
+// Возвращает человекочитаемый отчёт для /selector check.
+func (c *Client) CheckModels(ctx context.Context, models []string) (string, error) {
+	if len(models) == 0 {
+		models = DefaultModels
+	}
+	var b strings.Builder
+	q := Question{Text: "ping"}
+	for _, model := range models {
+		payload, err := json.Marshal(buildPayload(model, q))
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", model, err)
+			continue
+		}
+		reqCtx, cancel := context.WithTimeout(ctx, c.timeout())
+		req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, c.baseURL(), bytes.NewReader(payload))
+		if err != nil {
+			cancel()
+			fmt.Fprintf(&b, "%s: ERROR %v\n", model, err)
+			continue
+		}
+		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := c.http().Do(req)
+		cancel()
+		if err != nil {
+			fmt.Fprintf(&b, "%s: DOWN (%v)\n", model, err)
+			continue
+		}
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusOK {
+			fmt.Fprintf(&b, "%s: OK\n", model)
+		} else {
+			fmt.Fprintf(&b, "%s: HTTP %d\n", model, resp.StatusCode)
+		}
+	}
+	return strings.TrimSpace(b.String()), nil
 }

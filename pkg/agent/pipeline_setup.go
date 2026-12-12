@@ -149,6 +149,16 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			usedLight = false
 			turnWindow = win
 		}
+	} else if p.al.selectorEnabledForTurn() {
+		// decider недоступен при включённом селекторе (упала цепочка/
+		// нет ключа/квота без решения) — фоллбек на ds-flash, ход
+		// не блокируется. При выключенном селекторе ничего не делаем.
+		if fb := resolveModelCandidates(p.Cfg, p.Cfg.Agents.Defaults.Provider, "ds-flash", nil); len(fb) > 0 {
+			logger.InfoCF("agent", "selector: decider недоступен — фоллбек на ds-flash", nil)
+			activeCandidates, activeModel = fb, "ds-flash"
+			usedLight = false
+			turnWindow = 0
+		}
 	}
 	activeProvider := ts.agent.Provider
 	if usedLight && ts.agent.LightProvider != nil {
