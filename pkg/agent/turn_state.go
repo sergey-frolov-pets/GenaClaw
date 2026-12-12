@@ -143,6 +143,11 @@ type turnExecution struct {
 	// context-selector (0 = использовать ts.agent.ContextWindow).
 	turnWindow int
 
+	// selectorApplied — ход идёт на цепочке от context-selector.
+	// selectorRetried — повтор после падения селекторной цепочки уже был.
+	selectorApplied bool
+	selectorRetried bool
+
 	// LLM call per-iteration state
 	response            *providers.LLMResponse
 	normalizedToolCalls []providers.ToolCall

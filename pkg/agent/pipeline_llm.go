@@ -307,6 +307,25 @@ func (p *Pipeline) CallLLM(
 		if err == nil {
 			break
 		}
+		// sess/20261212-selector-retry: ход шёл на селекторной цепочке и упал
+		// (битая decider-модель и т.п.) — один повтор как будто селектор
+		// выключен: дефолтная цепочка агента, retry-счётчик заново.
+		if exec.selectorApplied && !exec.selectorRetried && len(ts.agent.Candidates) > 0 {
+			exec.selectorRetried = true
+			exec.selectorApplied = false
+			exec.activeCandidates = ts.agent.Candidates
+			exec.activeModel = ts.agent.Model
+			exec.activeModelConfig = nil
+			exec.usedLight = false
+			exec.turnWindow = 0
+			logger.WarnCF("agent", "selector: цепочка упала — повтор хода на дефолтной модели агента (селектор пропущен)", map[string]any{
+				"agent_id": ts.agent.ID,
+				"model":    ts.agent.Model,
+				"error":    err.Error(),
+			})
+			retry = -1
+			continue
+		}
 		if ts.hardAbortRequested() && errors.Is(err, context.Canceled) {
 			_ = ts.requestHardAbort()
 			exec.abortedByHardAbort = true

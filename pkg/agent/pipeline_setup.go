@@ -141,6 +141,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	}
 
 	activeCandidates, activeModel, usedLight := p.al.selectCandidates(ts.agent, ts.userMessage, messages)
+	selectorApplied := false
 	// context-selector: решение уже получено в начале SetupTurn (до
 	// Assemble/Compact, чтобы окно действовало на весь setup). Fail-open.
 	if sd := p.al.selectWithSelector(ts, ts.userMessage); sd != nil {
@@ -148,6 +149,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			activeCandidates, activeModel = selCand, selModel
 			usedLight = false
 			turnWindow = win
+			selectorApplied = true
 		}
 	} else if p.al.selectorEnabledForTurn() {
 		// decider недоступен при включённом селекторе (упала цепочка/
@@ -193,6 +195,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	exec.activeProvider = activeProvider
 	exec.usedLight = usedLight
 	exec.turnWindow = turnWindow
+	exec.selectorApplied = selectorApplied
 
 	return exec, nil
 }
