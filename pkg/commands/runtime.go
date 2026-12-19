@@ -71,4 +71,8 @@ type Runtime struct {
 	// Checkpoints is the file snapshot store used by the /restore command.
 	Checkpoints    *checkpoint.Store
 	StopActiveTurn func() (StopResult, error)
+	// ExecuteCommand runs a shell command through the exec tool (guard and
+	// approvals apply). Used by /approve to execute the approved command
+	// immediately and return its output. Nil when exec tool is unavailable.
+	ExecuteCommand func(ctx context.Context, command string) (output string, ok bool)
 }

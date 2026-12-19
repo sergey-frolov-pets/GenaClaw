@@ -17,8 +17,8 @@ func approveCommand() Definition {
 		Name:        "approve",
 		Description: "Approve a pending shell command once",
 		Usage:       "/approve <id>",
-		Handler: func(_ context.Context, req Request, _ *Runtime) error {
-			return handleApprovalReply(req, true)
+		Handler: func(ctx context.Context, req Request, rt *Runtime) error {
+			return handleApprovalReply(ctx, req, rt, true)
 		},
 	}
 }
@@ -29,13 +29,13 @@ func denyCommand() Definition {
 		Name:        "deny",
 		Description: "Deny a pending shell command",
 		Usage:       "/deny <id>",
-		Handler: func(_ context.Context, req Request, _ *Runtime) error {
-			return handleApprovalReply(req, false)
+		Handler: func(ctx context.Context, req Request, rt *Runtime) error {
+			return handleApprovalReply(ctx, req, rt, false)
 		},
 	}
 }
 
-func handleApprovalReply(req Request, approve bool) error {
+func handleApprovalReply(ctx context.Context, req Request, rt *Runtime, approve bool) error {
 	store := approvals.DefaultStore()
 	id := ""
 	if parts := strings.Fields(req.Text); len(parts) > 1 {
@@ -63,6 +63,29 @@ func handleApprovalReply(req Request, approve bool) error {
 	verb := "approved"
 	if !approve {
 		verb = "denied"
+	}
+	if !approve {
+		return req.Reply(fmt.Sprintf(
+			"Command denied (class %s, id %s): %s.\n%s",
+			verb, entry.Class, entry.ID, truncateCommand(entry.Command, 200),
+		))
+	}
+
+	// Approved: execute immediately and return the real output instead of
+	// asking the user to re-run the command by hand.
+	if rt != nil && rt.ExecuteCommand != nil {
+		output, ok := rt.ExecuteCommand(ctx, entry.Command)
+		if ok {
+			return req.Reply(fmt.Sprintf(
+				"Command %s (class %s, id %s): %s\n\nOutput:\n%s",
+				verb, entry.Class, entry.ID, truncateCommand(entry.Command, 200),
+				output,
+			))
+		}
+		return req.Reply(fmt.Sprintf(
+			"Command %s (class %s, id %s): %s\n\nApproved, but execution failed — run the same command again to retry.",
+			verb, entry.Class, entry.ID, truncateCommand(entry.Command, 200),
+		))
 	}
 	return req.Reply(fmt.Sprintf(
 		"Command %s (class %s, id %s): %s.\n%s\nRun the same command again to execute it.",
