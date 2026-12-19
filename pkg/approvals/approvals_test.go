@@ -209,3 +209,21 @@ func TestRequestPrunesExpiredDuplicates(t *testing.T) {
 		t.Fatalf("expired duplicate must be pruned, got %+v", entries)
 	}
 }
+
+func TestNormalizeIDStripsFramingPunctuation(t *testing.T) {
+	cases := map[string]string{
+		"423873d1":       "423873d1",
+		"`423873d1`,":    "423873d1",
+		"\"ABCD1234\".":  "abcd1234",
+		"'X1':":          "x1",
+		"(9f8e7d6c)":     "9f8e7d6c",
+		"  ABCD  ":       "abcd",
+		"id-with.dots":   "id-with.dots", // середина не трогается
+		"[br4ck3t5],":    "br4ck3t5",
+	}
+	for in, want := range cases {
+		if got := normalizeID(in); got != want {
+			t.Errorf("normalizeID(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

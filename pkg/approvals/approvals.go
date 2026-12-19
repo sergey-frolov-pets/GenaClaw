@@ -360,6 +360,11 @@ func (s *Store) List() ([]Entry, error) {
 }
 
 func normalizeID(id string) string {
+	// Аргумент может прийти с markdown-мусором («`423873d1`,») — из чата
+	// или кнопки. Срезаем обрамляющие кавычки/бэктики и пунктуацию,
+	// середину не трогаем.
+	id = strings.Trim(id, "`*_~\"'([{< ")
+	id = strings.TrimRight(id, ".,;:!?)>]}\"'`*_~ ")
 	return strings.ToLower(strings.TrimSpace(id))
 }
 
