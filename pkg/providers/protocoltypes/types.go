@@ -53,6 +53,11 @@ type UsageInfo struct {
 	PromptTokens     int `json:"prompt_tokens"`
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
+	// PromptCacheHitTokens / PromptCacheMissTokens are returned by
+	// DeepSeek (and OpenAI-compatible) APIs. PromptTokens = Hit + Miss.
+	// They let us measure the actual provider-side prefix cache hit rate.
+	PromptCacheHitTokens  int `json:"prompt_cache_hit_tokens,omitempty"`
+	PromptCacheMissTokens int `json:"prompt_cache_miss_tokens,omitempty"`
 }
 
 // CacheControl marks a content block for LLM-side prefix caching.

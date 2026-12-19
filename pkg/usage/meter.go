@@ -24,6 +24,11 @@ type Snapshot struct {
 	PromptTokens     int64  `json:"prompt_tokens"`
 	CompletionTokens int64  `json:"completion_tokens"`
 	TotalTokens      int64  `json:"total_tokens"`
+	// Cache accounting: sum of prompt_cache_hit_tokens / prompt_cache_miss_tokens
+	// reported by the provider (DeepSeek, OpenAI). Zero when provider does not
+	// report them; hit+miss should equal prompt_tokens in that case.
+	PromptCacheHitTokens  int64 `json:"prompt_cache_hit_tokens,omitempty"`
+	PromptCacheMissTokens int64 `json:"prompt_cache_miss_tokens,omitempty"`
 	Limit            int64  `json:"limit"`
 	Exceeded         bool   `json:"exceeded"`
 	AlertedAt        string `json:"alerted_at,omitempty"`
@@ -52,6 +57,12 @@ func New(path string, limit int64) *Meter {
 // Add records one LLM response. Returns the running daily total and whether
 // the threshold is reached. Safe for concurrent use; nil receiver is a no-op.
 func (m *Meter) Add(promptTokens, completionTokens int64) (int64, bool) {
+	return m.AddDetailed(promptTokens, completionTokens, 0, 0)
+}
+
+// AddDetailed is Add with optional provider cache accounting
+// (prompt_cache_hit_tokens / prompt_cache_miss_tokens from DeepSeek/OpenAI).
+func (m *Meter) AddDetailed(promptTokens, completionTokens, cacheHitTokens, cacheMissTokens int64) (int64, bool) {
 	if m == nil {
 		return 0, false
 	}
@@ -60,6 +71,12 @@ func (m *Meter) Add(promptTokens, completionTokens int64) (int64, bool) {
 	}
 	if completionTokens < 0 {
 		completionTokens = 0
+	}
+	if cacheHitTokens < 0 {
+		cacheHitTokens = 0
+	}
+	if cacheMissTokens < 0 {
+		cacheMissTokens = 0
 	}
 
 	m.mu.Lock()
@@ -74,6 +91,8 @@ func (m *Meter) Add(promptTokens, completionTokens int64) (int64, bool) {
 	m.snap.PromptTokens += promptTokens
 	m.snap.CompletionTokens += completionTokens
 	m.snap.TotalTokens += promptTokens + completionTokens
+	m.snap.PromptCacheHitTokens += cacheHitTokens
+	m.snap.PromptCacheMissTokens += cacheMissTokens
 	m.snap.Limit = m.limit
 	m.snap.Exceeded = m.snap.TotalTokens >= m.limit
 	m.saveLocked()

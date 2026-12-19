@@ -822,11 +822,15 @@ func formatCurrentSenderLine(senderID, senderDisplayName string) string {
 func (cb *ContextBuilder) buildDynamicContext(
 	channel, chatID, senderID, senderDisplayName string,
 ) string {
-	now := time.Now().Format("2006-01-02 15:04 (Monday)")
 	rt := fmt.Sprintf("%s %s, Go %s", runtime.GOOS, runtime.GOARCH, runtime.Version())
 
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "## Current Time\n%s\n\n## Runtime\n%s", now, rt)
+	// NOTE: Current Time is intentionally NOT part of the system prompt.
+	// A per-minute timestamp in the middle of the prompt breaks the
+	// provider-side prefix cache (DeepSeek/OpenAI) for the entire
+	// conversation history on every turn. It is appended after the
+	// history instead — see BuildMessagesFromPrompt.
+	fmt.Fprintf(&sb, "## Runtime\n%s", rt)
 
 	if channel != "" && chatID != "" {
 		fmt.Fprintf(&sb, "\n\n## Current Session\nChannel: %s\nChat ID: %s", channel, chatID)
@@ -1030,8 +1034,19 @@ func (cb *ContextBuilder) BuildMessagesFromPrompt(req PromptBuildRequest) []prov
 	// Add current user message. Media-only turns must still be preserved so
 	// multimodal providers receive the uploaded image even when the user sends
 	// no accompanying text.
+	//
+	// Current time is appended to the LAST message instead of the system
+	// prompt: everything before it (static context + history) stays
+	// byte-identical across turns, so provider-side prefix caching can hit
+	// on the whole prefix.
 	if strings.TrimSpace(req.CurrentMessage) != "" || len(req.Media) > 0 {
-		messages = append(messages, userPromptMessage(req.CurrentMessage, req.Media))
+		msg := userPromptMessage(req.CurrentMessage, req.Media)
+		if msg.Content != "" {
+			msg.Content += "\n\n"
+		}
+		msg.Content += fmt.Sprintf("[Current time: %s]",
+			time.Now().Format("2006-01-02 15:04 (Monday)"))
+		messages = append(messages, msg)
 	}
 	if len(messages) == 0 {
 		messages = append(messages, userPromptMessage("", nil))

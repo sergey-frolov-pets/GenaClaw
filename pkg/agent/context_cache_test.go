@@ -100,13 +100,13 @@ func TestSingleSystemMessage(t *testing.T) {
 				t.Errorf("last message should be user, got %s", msgs[len(msgs)-1].Role)
 			}
 
-			// System message must contain identity (static) and time (dynamic)
+			// System message must contain identity (static) and runtime (dynamic)
 			sys := msgs[0].Content
 			if !strings.Contains(sys, "picoclaw") {
 				t.Error("system message missing identity")
 			}
-			if !strings.Contains(sys, "Current Time") {
-				t.Error("system message missing dynamic time context")
+			if strings.Contains(sys, "Current Time") {
+				t.Error("system message must not contain per-minute time (breaks prefix cache)")
 			}
 
 			// Summary handling
@@ -731,8 +731,8 @@ func TestBuildMessages_IncludesMediaOnlyCurrentMessage(t *testing.T) {
 	if userMsg.Role != "user" {
 		t.Fatalf("userMsg.Role = %q, want %q", userMsg.Role, "user")
 	}
-	if userMsg.Content != "" {
-		t.Fatalf("userMsg.Content = %q, want empty string", userMsg.Content)
+	if !strings.HasPrefix(userMsg.Content, "[Current time:") {
+		t.Fatalf("userMsg.Content = %q, want media-only message with current-time tail", userMsg.Content)
 	}
 	if len(userMsg.Media) != 1 || userMsg.Media[0] != "data:image/png;base64,abc123" {
 		t.Fatalf("userMsg.Media = %#v, want image payload", userMsg.Media)
@@ -759,5 +759,40 @@ func BenchmarkBuildMessagesWithCache(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		_ = cb.BuildMessages(history, "summary", "new message", nil, "cli", "test", "", "")
+	}
+}
+
+// TestBuildMessages_TimeInTailNotSystem verifies that the per-minute current
+// time is appended to the last user message, not the system prompt — so the
+// system prompt + history prefix stays byte-identical across turns and
+// provider-side prefix caching can hit.
+func TestBuildMessages_TimeInTailNotSystem(t *testing.T) {
+	tmpDir := setupWorkspace(t, map[string]string{
+		"AGENT.md": "# Agent\nContent",
+		"SOUL.md":  "# Soul\nContent",
+	})
+	defer os.RemoveAll(tmpDir)
+
+	cb := NewContextBuilder(tmpDir)
+
+	msgs := cb.BuildMessagesFromPrompt(PromptBuildRequest{
+		History: []providers.Message{
+			{Role: "user", Content: "first"},
+			{Role: "assistant", Content: "second"},
+		},
+		CurrentMessage: "third",
+	})
+	sys := msgs[0].Content
+	if strings.Contains(sys, "Current Time") || strings.Contains(sys, "Current time") {
+		t.Error("system prompt must not contain per-minute time")
+	}
+	for i, m := range msgs[:len(msgs)-1] {
+		if strings.Contains(m.Content, "[Current time:") {
+			t.Errorf("message %d contains time tail; only last message should", i)
+		}
+	}
+	last := msgs[len(msgs)-1]
+	if !strings.Contains(last.Content, "[Current time:") {
+		t.Error("last message must contain current-time tail")
 	}
 }

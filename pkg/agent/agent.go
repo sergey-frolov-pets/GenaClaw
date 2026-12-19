@@ -798,7 +798,9 @@ func (al *AgentLoop) recordUsage(u *providers.UsageInfo) {
 	if al == nil || u == nil || al.usageMeter == nil {
 		return
 	}
-	total, exceeded := al.usageMeter.Add(int64(u.PromptTokens), int64(u.CompletionTokens))
+	total, exceeded := al.usageMeter.AddDetailed(
+		int64(u.PromptTokens), int64(u.CompletionTokens),
+		int64(u.PromptCacheHitTokens), int64(u.PromptCacheMissTokens))
 	if !exceeded {
 		return
 	}
