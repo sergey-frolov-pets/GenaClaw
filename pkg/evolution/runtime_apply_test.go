@@ -953,13 +953,11 @@ func TestRuntime_RunColdPathOnce_DraftSaveFailureRollsBackAppliedSkill(t *testin
 		t.Fatalf("AppendLearningRecords: %v", err)
 	}
 
-	if err := os.Chmod(paths.RootDir, 0o555); err != nil {
-		t.Fatalf("Chmod(root read-only): %v", err)
-	}
-	t.Cleanup(func() {
-		_ = os.Chmod(paths.RootDir, 0o755)
-	})
-
+	// Chmod 0o555 does not block writes when running as root (common in CI
+	// containers), so break the drafts store from inside the draft generator
+	// hook instead: replace the store file with a directory — LoadDrafts
+	// tolerates a missing file, and WriteFileAtomic's rename over a directory
+	// fails with EISDIR for any uid.
 	rt, err := evolution.NewRuntime(evolution.RuntimeOptions{
 		Config: config.EvolutionConfig{Enabled: true, Mode: "apply"},
 		Now:    func() time.Time { return time.Unix(1700001000, 0).UTC() },
@@ -968,6 +966,13 @@ func TestRuntime_RunColdPathOnce_DraftSaveFailureRollsBackAppliedSkill(t *testin
 			return time.Unix(1700001000, 0).UTC()
 		}),
 		DraftGenerator: stubDraftGenerator{
+			hook: func() {
+				draftsPath := paths.SkillDrafts
+				_ = os.RemoveAll(draftsPath)
+				if mkErr := os.Mkdir(draftsPath, 0o755); mkErr != nil {
+					t.Errorf("Mkdir(%s): %v", draftsPath, mkErr)
+				}
+			},
 			draft: evolution.SkillDraft{
 				ID:              "draft-save-fail",
 				WorkspaceID:     root,

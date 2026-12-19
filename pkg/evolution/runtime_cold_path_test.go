@@ -18,6 +18,10 @@ import (
 type stubDraftGenerator struct {
 	draft evolution.SkillDraft
 	err   error
+	// hook, if set, runs inside GenerateDraft before returning. Use it to
+	// break the environment (e.g. replace a store file) after the runtime
+	// has loaded existing state but before it saves the draft.
+	hook func()
 }
 
 func (g stubDraftGenerator) GenerateDraft(
@@ -25,6 +29,9 @@ func (g stubDraftGenerator) GenerateDraft(
 	_ evolution.LearningRecord,
 	_ []skills.SkillInfo,
 ) (evolution.SkillDraft, error) {
+	if g.hook != nil {
+		g.hook()
+	}
 	return g.draft, g.err
 }
 
