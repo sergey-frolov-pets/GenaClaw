@@ -8,17 +8,23 @@ package agent
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
+	"errors"
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/h2non/filetype"
 
+	"github.com/sipeed/picoclaw/pkg/bus"
+	"github.com/sipeed/picoclaw/pkg/channels"
 	"github.com/sipeed/picoclaw/pkg/logger"
 	"github.com/sipeed/picoclaw/pkg/media"
 	"github.com/sipeed/picoclaw/pkg/providers"
+	"github.com/sipeed/picoclaw/pkg/tools"
 )
 
 // genericPlaceholderRegex matches generic media placeholders emitted by various
@@ -124,7 +130,7 @@ func resolveMediaRefs(
 			mime := detectMIME(localPath, meta)
 			pathTags = append(pathTags, buildPathTag(mime, localPath))
 
-			if m.Role == "tool" && idx >= currentTurnStart && strings.HasPrefix(mime, "image/") {
+			if m.Role == "tool" && idx >= currentTurnStart && isModelImageMIME(mime) {
 				dataURL := encodeImageToDataURL(localPath, mime, info, maxSize)
 				if dataURL != "" {
 					pendingToolImages = append(pendingToolImages, dataURL)
@@ -150,6 +156,11 @@ func resolveMediaRefs(
 
 // encodeImageToDataURL base64-encodes an image file into a data URL.
 // Returns empty string if the file exceeds maxSize or encoding fails.
+func isModelImageMIME(mime string) bool {
+	mime = strings.ToLower(mime)
+	return strings.HasPrefix(mime, "image/") && !strings.HasPrefix(mime, "image/svg")
+}
+
 func encodeImageToDataURL(localPath, mime string, info os.FileInfo, maxSize int) string {
 	if info.Size() > int64(maxSize) {
 		logger.WarnCF("agent", "Media file too large, skipping", map[string]any{
@@ -213,6 +224,97 @@ func buildArtifactTags(store media.MediaStore, refs []string) []string {
 	}
 
 	return tags
+}
+
+// showToolMedia shows ToolResult.UserMedia in the chat without ending the turn
+// and returns the refs that reached the user (or were queued for replay).
+//
+// Only Pico supports it: its clients recognize the "tool_media" kind and attach
+// the pictures to the reply that follows. Elsewhere the model still decides
+// whether to deliver the artifact with send_file.
+func (al *AgentLoop) showToolMedia(
+	ctx context.Context,
+	ts *turnState,
+	toolName string,
+	result *tools.ToolResult,
+) []string {
+	if result.ResponseHandled || result.IsError || result.Silent || len(result.UserMedia) == 0 {
+		return nil
+	}
+	if al.channelManager == nil || ts.channel != "pico" || ts.chatID == "" {
+		return nil
+	}
+
+	// A hook may have removed media from the result: never show what it dropped.
+	refs := make([]string, 0, len(result.UserMedia))
+	for _, ref := range result.UserMedia {
+		if slices.Contains(result.Media, ref) {
+			refs = append(refs, ref)
+		}
+	}
+	if len(refs) == 0 {
+		return nil
+	}
+
+	parts := make([]bus.MediaPart, 0, len(refs))
+	for _, ref := range refs {
+		part := bus.MediaPart{Ref: ref}
+		if al.mediaStore != nil {
+			if _, meta, err := al.mediaStore.ResolveWithMeta(ref); err == nil {
+				part.Filename = meta.Filename
+				part.ContentType = meta.ContentType
+				part.Type = inferMediaType(meta.Filename, meta.ContentType)
+			}
+		}
+		parts = append(parts, part)
+	}
+
+	outboundCtx := outboundContextFromInbound(
+		ts.opts.Dispatch.InboundContext,
+		ts.channel,
+		ts.chatID,
+		ts.opts.Dispatch.ReplyToMessageID(),
+	)
+	if outboundCtx.Raw == nil {
+		outboundCtx.Raw = make(map[string]string, 1)
+	}
+	outboundCtx.Raw[metadataKeyMessageKind] = messageKindToolMedia
+
+	err := al.channelManager.SendMedia(ctx, bus.OutboundMediaMessage{
+		Channel:    ts.channel,
+		ChatID:     ts.chatID,
+		Context:    outboundCtx,
+		AgentID:    ts.agent.ID,
+		SessionKey: ts.sessionKey,
+		Scope:      outboundScopeFromSessionScope(ts.opts.Dispatch.SessionScope),
+		Parts:      parts,
+	})
+	// A deferred frame waits in the replay buffer until the client reconnects.
+	if err != nil && !errors.Is(err, channels.ErrDeliveryDeferred) {
+		logger.WarnCF("agent", "Failed to show tool media", map[string]any{
+			"agent_id": ts.agent.ID,
+			"tool":     toolName,
+			"channel":  ts.channel,
+			"chat_id":  ts.chatID,
+			"error":    err.Error(),
+		})
+		return nil
+	}
+	return refs
+}
+
+// withoutRefs returns refs that are not in excluded.
+func withoutRefs(refs, excluded []string) []string {
+	if len(excluded) == 0 {
+		return refs
+	}
+	kept := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		if !slices.Contains(excluded, ref) {
+			kept = append(kept, ref)
+		}
+	}
+	return kept
 }
 
 func buildProviderAttachments(store media.MediaStore, refs []string) []providers.Attachment {

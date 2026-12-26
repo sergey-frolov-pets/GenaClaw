@@ -41,6 +41,9 @@ const (
 
 	MessageKindThought   = "thought"
 	MessageKindToolCalls = "tool_calls"
+	// MessageKindToolMedia marks media shown while the turn is still running:
+	// clients attach it to the reply that follows instead of ending the turn.
+	MessageKindToolMedia = "tool_media"
 )
 
 // PicoMessage is the wire format for all Pico Protocol messages.

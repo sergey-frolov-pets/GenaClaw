@@ -1018,10 +1018,15 @@ func (c *PicoChannel) SendMedia(ctx context.Context, msg bus.OutboundMediaMessag
 		outMsg.Payload[PayloadKeyModelName] = modelName
 	}
 
+	interim := strings.EqualFold(strings.TrimSpace(msg.Context.Raw["message_kind"]), MessageKindToolMedia)
+	if interim {
+		outMsg.Payload[PayloadKeyKind] = MessageKindToolMedia
+	}
+
 	if err := c.broadcastToSession(msg.ChatID, outMsg); err != nil {
 		return nil, err
 	}
-	if hasTrackedMsg {
+	if hasTrackedMsg && !interim {
 		c.dismissTrackedToolFeedbackMessage(ctx, msg.ChatID, trackedMsgID)
 	}
 

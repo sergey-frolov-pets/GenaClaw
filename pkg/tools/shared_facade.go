@@ -30,6 +30,7 @@ type (
 const (
 	handledToolLLMNote   = toolshared.HandledToolLLMNote
 	artifactPathsLLMNote = toolshared.ArtifactPathsLLMNote
+	ShownMediaLLMNote    = toolshared.ShownMediaLLMNote
 
 	ToolPromptLayerCapability = toolshared.ToolPromptLayerCapability
 	ToolPromptSlotTooling     = toolshared.ToolPromptSlotTooling

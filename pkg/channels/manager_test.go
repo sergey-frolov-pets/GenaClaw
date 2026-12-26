@@ -3436,3 +3436,46 @@ func TestSplitMarkerStreamerForwardsTurnUsage(t *testing.T) {
 		t.Errorf("inner usage = (%d, %d), want (1234, 567)", inner.inputTokens, inner.outputTokens)
 	}
 }
+
+func TestSendMedia_InterimKeepsTypingAndDeferredIsNotRetried(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		kind      string
+		wantStops int
+	}{
+		{"mid-turn media", "tool_media", 0},
+		{"final media", "", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := newTestManager()
+			ch := &mockMediaChannel{
+				sendMediaFn: func(context.Context, bus.OutboundMediaMessage) ([]string, error) {
+					return nil, fmt.Errorf("offline: %w", ErrDeliveryDeferred)
+				},
+			}
+			w := &channelWorker{ch: ch, limiter: rate.NewLimiter(rate.Inf, 1)}
+			stops := 0
+			m.RecordTypingStop("test", "123", func() { stops++ })
+
+			_, err := m.sendMediaWithRetry(context.Background(), "test", w, bus.OutboundMediaMessage{
+				Channel: "test",
+				ChatID:  "123",
+				Context: bus.InboundContext{
+					Channel: "test",
+					ChatID:  "123",
+					Raw:     map[string]string{"message_kind": tt.kind},
+				},
+			})
+
+			if !errors.Is(err, ErrDeliveryDeferred) {
+				t.Fatalf("error = %v, want ErrDeliveryDeferred", err)
+			}
+			if len(ch.sentMediaMessages) != 1 {
+				t.Fatalf("deferred media sent %d times, want 1", len(ch.sentMediaMessages))
+			}
+			if stops != tt.wantStops {
+				t.Fatalf("typing stops = %d, want %d", stops, tt.wantStops)
+			}
+		})
+	}
+}

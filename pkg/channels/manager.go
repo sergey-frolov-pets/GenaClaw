@@ -178,6 +178,11 @@ func outboundMessageIsToolCalls(msg bus.OutboundMessage) bool {
 	return strings.EqualFold(strings.TrimSpace(msg.Context.Raw["message_kind"]), "tool_calls")
 }
 
+// outboundMediaIsInterim reports media shown while the turn is still running.
+func outboundMediaIsInterim(msg bus.OutboundMediaMessage) bool {
+	return strings.EqualFold(strings.TrimSpace(msg.Context.Raw["message_kind"]), "tool_media")
+}
+
 func outboundMessageHasAuxiliaryKind(msg bus.OutboundMessage) bool {
 	if len(msg.Context.Raw) == 0 {
 		return false
@@ -1858,7 +1863,10 @@ func (m *Manager) sendMediaWithRetry(
 	}
 
 	// Pre-send: stop typing and clean up any placeholder before sending media.
-	m.preSendMedia(ctx, name, msg, w.ch)
+	// Media shown mid-turn leaves them alone: the agent is still working.
+	if !outboundMediaIsInterim(msg) {
+		m.preSendMedia(ctx, name, msg, w.ch)
+	}
 
 	var lastErr error
 	var msgIDs []string
@@ -1867,6 +1875,11 @@ func (m *Manager) sendMediaWithRetry(
 		if lastErr == nil {
 			m.publishOutboundMediaSent(name, msg, msgIDs)
 			return msgIDs, nil
+		}
+
+		// Already queued for replay — a retry would only queue a duplicate
+		if errors.Is(lastErr, ErrDeliveryDeferred) {
+			return nil, lastErr
 		}
 
 		// Permanent failures — don't retry

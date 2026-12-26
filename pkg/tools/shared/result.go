@@ -9,6 +9,7 @@ import (
 
 const (
 	HandledToolLLMNote   = "The requested output has already been delivered to the user in the current chat. Do not call send_file or any other delivery tool again. If you reply, provide only a brief confirmation."
+	ShownMediaLLMNote    = "The image from this tool is already shown to the user in the current chat. Do not send it again with send_file and do not paste its path or a link to it; just continue with your reply."
 	ArtifactPathsLLMNote = "Use `send_file` with one of these paths to send it to the user, or use file/exec tools to save it inside the workspace if requested."
 )
 
@@ -44,6 +45,12 @@ type ToolResult struct {
 	// Media contains media store refs produced by this tool.
 	// When non-empty, the agent will publish these as OutboundMediaMessage.
 	Media []string `json:"media,omitempty"`
+
+	// UserMedia is the subset of Media that the user should see right away while
+	// the turn goes on, e.g. a diagram rendered by an MCP tool. Unlike
+	// ResponseHandled it does not end the turn: the model still writes its reply.
+	// Channels that cannot show media mid-turn ignore it.
+	UserMedia []string `json:"user_media,omitempty"`
 
 	// Messages holds the ephemeral session history after execution.
 	// Only populated by SubTurn executions; used by evaluator_optimizer
