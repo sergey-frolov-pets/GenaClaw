@@ -33,8 +33,8 @@ func defaultPolicy() Policy {
 	return Policy{
 		Models: ModelPolicy{
 			Simple:  []string{"or-qwen-flash", "zai-glm-5.3-flash"},
-			Medium:  []string{"or-qwen-flash", "ds-flash"},
-			Complex: []string{"ds-pro", "kimi-k2.7-code", "kimi-k2.6"},
+			Medium:  []string{"zai-glm-5.3", "pplx-decider-flash-1.3", "ds-flash"},
+			Complex: []string{"zai-glm-5.4", "ds-pro", "kimi-k2.7-code", "kimi-k2.6"},
 			Image:   []string{"or-qwen-flash", "ds-pro"},
 		},
 	}
