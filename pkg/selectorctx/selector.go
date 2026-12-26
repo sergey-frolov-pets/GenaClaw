@@ -103,3 +103,19 @@ func (s *Selector) recordUsage(res *Result) {
 func (s *Selector) QuotaExceededNow() bool {
 	return s.quotaExhausted()
 }
+
+// Client — доступ к HTTP-клиенту (для /selector check).
+func (s *Selector) Client() *Client {
+	if s == nil {
+		return nil
+	}
+	return s.client
+}
+
+// Models — цепочка decider-моделей из конфига.
+func (s *Selector) Models() []string {
+	if s == nil {
+		return nil
+	}
+	return s.models
+}
