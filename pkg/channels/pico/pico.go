@@ -98,6 +98,7 @@ type PicoChannel struct {
 	*channels.BaseChannel
 	bc                 *config.Channel
 	config             *config.PicoSettings
+	workspace          string
 	upgrader           websocket.Upgrader
 	connections        map[string]*picoConn            // connID -> *picoConn
 	sessionConnections map[string]map[string]*picoConn // sessionID -> connID -> *picoConn
@@ -1411,6 +1412,9 @@ func (c *PicoChannel) handleMessage(pc *picoConn, msg PicoMessage) {
 
 	case TypeTurnResume, TypeMessageHistory:
 		c.handleTurnResume(pc, msg)
+
+	case TypeBudgetGet:
+		c.handleBudgetGet(pc, msg)
 
 	default:
 		errMsg := newError("unknown_type", fmt.Sprintf("unknown message type: %s", msg.Type))
