@@ -307,18 +307,12 @@ func (p *Pipeline) CallLLM(
 		if err == nil {
 			break
 		}
-		// sess/20261212-selector-retry: ход шёл на селекторной цепочке и упал
-		// (битая decider-модель и т.п.) — один повтор как будто селектор
-		// выключен: дефолтная цепочка агента, retry-счётчик заново.
-		if exec.selectorApplied && !exec.selectorRetried && len(ts.agent.Candidates) > 0 {
-			exec.selectorRetried = true
+		// Цепочка селектора упала: один повтор на модели агента, счётчик
+		// повторов заново. Остановленный ход не повторяем.
+		if exec.selectorApplied && turnCtx.Err() == nil && len(ts.agent.Candidates) > 0 {
 			exec.selectorApplied = false
-			exec.activeCandidates = ts.agent.Candidates
-			exec.activeModel = ts.agent.Model
-			exec.activeModelConfig = nil
-			exec.usedLight = false
-			exec.turnWindow = 0
-			logger.WarnCF("agent", "selector: цепочка упала — повтор хода на дефолтной модели агента (селектор пропущен)", map[string]any{
+			exec.useAgentModel(p.Cfg, ts.agent)
+			logger.WarnCF("agent", "selector: цепочка упала — повтор хода на модели агента", map[string]any{
 				"agent_id": ts.agent.ID,
 				"model":    ts.agent.Model,
 				"error":    err.Error(),
@@ -415,7 +409,7 @@ func (p *Pipeline) CallLLM(
 			if compactErr := p.ContextManager.Compact(ctx, &CompactRequest{
 				SessionKey: ts.sessionKey,
 				Reason:     ContextCompressReasonRetry,
-				Budget:     exec.execContextWindow(ts.agent),
+				Budget:     ts.agent.ContextWindow,
 			}); compactErr != nil {
 				logger.WarnCF("agent", "Context overflow compact failed", map[string]any{
 					"session_key": ts.sessionKey,
@@ -425,7 +419,7 @@ func (p *Pipeline) CallLLM(
 			ts.refreshRestorePointFromSession(ts.agent)
 			if asmResp, asmErr := p.ContextManager.Assemble(ctx, &AssembleRequest{
 				SessionKey: ts.sessionKey,
-				Budget:     exec.execContextWindow(ts.agent),
+				Budget:     ts.agent.ContextWindow,
 				MaxTokens:  ts.agent.MaxTokens,
 			}); asmErr == nil && asmResp != nil {
 				exec.history = asmResp.History
@@ -464,7 +458,7 @@ func (p *Pipeline) CallLLM(
 					}
 					return rebuilt
 				},
-				exec.execContextWindow(ts.agent),
+				ts.agent.ContextWindow,
 				exec.providerToolDefs,
 				ts.agent.MaxTokens,
 			)
@@ -481,7 +475,7 @@ func (p *Pipeline) CallLLM(
 					"retry":           retry,
 					"dropped_msgs":    dropped,
 					"remaining_msgs":  len(exec.history),
-					"context_window":  exec.execContextWindow(ts.agent),
+					"context_window":  ts.agent.ContextWindow,
 					"max_tokens":      ts.agent.MaxTokens,
 					"still_overlimit": !fit,
 				})
@@ -491,7 +485,7 @@ func (p *Pipeline) CallLLM(
 					"retry":               retry,
 					"history_msgs":        len(exec.history),
 					"protected_turn_msgs": len(protectedTurnTail),
-					"context_window":      exec.execContextWindow(ts.agent),
+					"context_window":      ts.agent.ContextWindow,
 					"max_tokens":          ts.agent.MaxTokens,
 				})
 			}

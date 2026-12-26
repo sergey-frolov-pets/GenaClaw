@@ -306,12 +306,17 @@ func (al *AgentLoop) buildCommandsRuntime(
 		if cfg == nil {
 			return fmt.Errorf("config not loaded")
 		}
-		if cfg.Agents.Defaults.Selector == nil {
+		firstUse := cfg.Agents.Defaults.Selector == nil
+		if firstUse {
 			cfg.Agents.Defaults.Selector = &config.SelectorConfig{}
 		}
 		cfg.Agents.Defaults.Selector.Enabled = enabled
 		if err := config.SaveConfig(al.configPath, cfg); err != nil {
 			return fmt.Errorf("failed to save config: %w", err)
+		}
+		// Кандидаты готовятся при создании агента, а он создан без селектора.
+		if firstUse && enabled && al.reloadFunc != nil {
+			return al.reloadFunc()
 		}
 		return nil
 	}
@@ -366,6 +371,11 @@ func (al *AgentLoop) buildCommandsRuntime(
 				agent.CandidateProviders,
 				nextCandidateProviders,
 				agent.LightCandidates,
+			)
+			copyInitializedCandidateProviders(
+				agent.CandidateProviders,
+				nextCandidateProviders,
+				agent.selectorCandidates(),
 			)
 			inheritPrimaryProviderForCandidates(
 				cfg,

@@ -19,23 +19,10 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 
 	var history []providers.Message
 	var summary string
-	// context-selector (sess/20261209-selector-ctx): per-turn классификация
-	// через Decider подменяет выбор модели и окно хода. Вызывается до
-	// Assemble/Compact, чтобы суженное окно действовало на весь setup. Fail-open.
-	turnWindow := 0 // 0 = использовать ts.agent.ContextWindow как раньше
-	if sd := p.al.selectWithSelector(ts, ts.userMessage); sd != nil {
-		if _, _, ok, win := p.al.applySelectorCandidates(p.Cfg, sd); ok {
-			turnWindow = win
-		}
-	}
-	setupWindow := ts.agent.ContextWindow
-	if turnWindow > 0 {
-		setupWindow = turnWindow
-	}
 	if !ts.opts.NoHistory {
 		if resp, err := p.ContextManager.Assemble(ctx, &AssembleRequest{
 			SessionKey: ts.sessionKey,
-			Budget:     setupWindow,
+			Budget:     ts.agent.ContextWindow,
 			MaxTokens:  ts.agent.MaxTokens,
 		}); err == nil && resp != nil {
 			history = resp.History
@@ -61,13 +48,13 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 
 	if !ts.opts.NoHistory {
 		toolDefs := filterToolsByTurnProfile(ts.agent.Tools.ToProviderDefs(), ts.profile)
-		if isOverContextBudget(setupWindow, messages, toolDefs, ts.agent.MaxTokens) {
+		if isOverContextBudget(ts.agent.ContextWindow, messages, toolDefs, ts.agent.MaxTokens) {
 			logger.WarnCF("agent", "Proactive compression: context budget exceeded before LLM call",
 				map[string]any{"session_key": ts.sessionKey})
 			if err := p.ContextManager.Compact(ctx, &CompactRequest{
 				SessionKey: ts.sessionKey,
 				Reason:     ContextCompressReasonProactive,
-				Budget:     setupWindow,
+				Budget:     ts.agent.ContextWindow,
 			}); err != nil {
 				logger.WarnCF("agent", "Proactive compact failed", map[string]any{
 					"session_key": ts.sessionKey,
@@ -77,7 +64,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 			ts.refreshRestorePointFromSession(ts.agent)
 			if resp, err := p.ContextManager.Assemble(ctx, &AssembleRequest{
 				SessionKey: ts.sessionKey,
-				Budget:     setupWindow,
+				Budget:     ts.agent.ContextWindow,
 				MaxTokens:  ts.agent.MaxTokens,
 			}); err == nil && resp != nil {
 				history = resp.History
@@ -104,7 +91,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 					}
 					return resolveMediaRefs(rebuilt, p.MediaStore, maxMediaSize, rebuiltCurrentTurnStart)
 				},
-				setupWindow,
+				ts.agent.ContextWindow,
 				toolDefs,
 				ts.agent.MaxTokens,
 			)
@@ -113,7 +100,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 					"session_key":     ts.sessionKey,
 					"dropped_msgs":    dropped,
 					"remaining_msgs":  len(history),
-					"context_window":  setupWindow,
+					"context_window":  ts.agent.ContextWindow,
 					"max_tokens":      ts.agent.MaxTokens,
 					"still_overlimit": !fit,
 				})
@@ -122,7 +109,7 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 					"after proactive compaction rebuild", map[string]any{
 					"session_key":    ts.sessionKey,
 					"history_msgs":   len(history),
-					"context_window": setupWindow,
+					"context_window": ts.agent.ContextWindow,
 					"max_tokens":     ts.agent.MaxTokens,
 				})
 			}
@@ -141,32 +128,26 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	}
 
 	activeCandidates, activeModel, usedLight := p.al.selectCandidates(ts.agent, ts.userMessage, messages)
-	selectorApplied := false
-	// context-selector: решение уже получено в начале SetupTurn (до
-	// Assemble/Compact, чтобы окно действовало на весь setup). Fail-open.
-	if sd := p.al.selectWithSelector(ts, ts.userMessage); sd != nil {
-		if selCand, selModel, ok, win := p.al.applySelectorCandidates(p.Cfg, sd); ok {
-			activeCandidates, activeModel = selCand, selModel
-			usedLight = false
-			turnWindow = win
-			selectorApplied = true
-		}
-	} else if p.al.selectorEnabledForTurn() {
-		// decider недоступен при включённом селекторе (упала цепочка/
-		// нет ключа/квота без решения) — фоллбек на дефолтную модель
-		// агента (та же цепочка, что при выключенном селекторе), ход
-		// не блокируется. sess/20261212-selector-skip-fallback: было
-		// захардкожено "ds-flash" — модели нет в конфиге → 400 1211.
-		if cand, _, ok2 := p.al.selectCandidates(ts.agent, ts.userMessage, messages); ok2 && len(cand) > 0 {
-			logger.InfoCF("agent", "selector: decider недоступен — фоллбек на дефолтную модель агента", nil)
-			activeCandidates, activeModel = cand, ts.agent.Model
-			usedLight = false
-			turnWindow = 0
-		}
-	}
 	activeProvider := ts.agent.Provider
 	if usedLight && ts.agent.LightProvider != nil {
 		activeProvider = ts.agent.LightProvider
+	}
+	// Decider выбирает модель хода. Без решения остаётся выбор выше.
+	selectorApplied := false
+	if option := p.al.selectTurnModel(ctx, ts, history); option != nil {
+		provider, err := providerForFallbackCandidate(
+			ts.agent, ts.agent.Provider, ts.agent.Candidates, option.candidates[0],
+		)
+		if err != nil {
+			logger.WarnCF("agent", "selector: у выбранной модели нет провайдера, ход идёт на модели агента",
+				map[string]any{"model": option.modelName, "error": err.Error()})
+		} else {
+			activeCandidates = option.candidates
+			activeModel = resolvedCandidateModel(option.candidates, option.modelName)
+			activeProvider = provider
+			usedLight = false
+			selectorApplied = true
+		}
 	}
 	activeModelName := strings.TrimSpace(ts.agent.Model)
 	if usedLight {
@@ -194,7 +175,6 @@ func (p *Pipeline) SetupTurn(ctx context.Context, ts *turnState) (*turnExecution
 	exec.llmModelName = activeModelName
 	exec.activeProvider = activeProvider
 	exec.usedLight = usedLight
-	exec.turnWindow = turnWindow
 	exec.selectorApplied = selectorApplied
 
 	return exec, nil

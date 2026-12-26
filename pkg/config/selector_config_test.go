@@ -25,7 +25,12 @@ func TestLoadConfig_SelectorSectionLoads(t *testing.T) {
         "models": ["deepseek/deepseek-chat-v4-free", "qwen/qwen3-coder:free"],
         "timeout_ms": 8000,
         "daily_free_calls": 900,
-        "api_key_env": "OPENROUTER_API_KEY"
+        "api_key_env": "OPENROUTER_API_KEY",
+        "min_confidence": 0.4,
+        "candidates": [
+          {"model": "light", "use_for": "simple questions", "fallbacks": ["ds-pro"]},
+          {"model": "ds-pro", "use_for": "programming"}
+        ]
       }
     }
   }
@@ -53,6 +58,13 @@ func TestLoadConfig_SelectorSectionLoads(t *testing.T) {
 	}
 	if sc.APIKeyEnv != "OPENROUTER_API_KEY" {
 		t.Fatalf("selector.api_key_env = %q, want OPENROUTER_API_KEY", sc.APIKeyEnv)
+	}
+	if sc.MinConfidence != 0.4 {
+		t.Fatalf("selector.min_confidence = %v, want 0.4", sc.MinConfidence)
+	}
+	if len(sc.Candidates) != 2 || sc.Candidates[0].Model != "light" ||
+		sc.Candidates[0].UseFor != "simple questions" || len(sc.Candidates[0].Fallbacks) != 1 {
+		t.Fatalf("selector.candidates = %+v", sc.Candidates)
 	}
 	if len(sc.Models) != 2 || sc.Models[0] != "deepseek/deepseek-chat-v4-free" {
 		t.Fatalf("selector.models = %v, want 2 models", sc.Models)
