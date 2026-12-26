@@ -226,10 +226,15 @@ func toolResultPromptMessage(content, toolCallID string, media []string) provide
 	return promptMessageWithMetadata(msg, PromptLayerTurn, PromptSlotToolResult, PromptSourceToolResult)
 }
 
+const (
+	toolImageFollowUpContent = "[Loaded image from tool result above]"
+	toolImageOmittedContent  = "[The tool result above contains an image that you cannot view. Continue without looking at it.]"
+)
+
 func toolImageFollowUpPromptMessage(media []string) providers.Message {
 	msg := providers.Message{
 		Role:    "user",
-		Content: "[Loaded image from tool result above]",
+		Content: toolImageFollowUpContent,
 	}
 	if len(media) > 0 {
 		msg.Media = append([]string(nil), media...)

@@ -32,6 +32,9 @@ func (p *Pipeline) CallLLM(
 	// PreLLM: resolve media refs (except on iteration 1 where user media is already resolved)
 	if iteration > 1 {
 		exec.messages = resolveMediaRefs(exec.messages, p.MediaStore, maxMediaSize, exec.currentTurnStart)
+		if exec.toolImagesRejected {
+			exec.messages, _ = withoutToolImages(exec.messages)
+		}
 	}
 
 	// PreLLM: graceful terminal handling
@@ -327,6 +330,23 @@ func (p *Pipeline) CallLLM(
 		}
 		if isConfiguredStreamingVisibleError(err) {
 			break
+		}
+
+		// A tool returned an image and the model cannot take it. The image is not
+		// what the user asked about, so carry on without it instead of failing.
+		if !exec.toolImagesRejected && (isVisionUnsupportedError(err) || isBadRequestError(err)) {
+			if stripped, removed := withoutToolImages(exec.callMessages); removed {
+				exec.toolImagesRejected = true
+				exec.callMessages = stripped
+				exec.messages, _ = withoutToolImages(exec.messages)
+				logger.WarnCF("agent", "Model rejected tool images, retrying without them", map[string]any{
+					"agent_id": ts.agent.ID,
+					"model":    exec.llmModel,
+					"error":    err.Error(),
+				})
+				retry--
+				continue
+			}
 		}
 
 		if hasMediaRefs(exec.callMessages) && isVisionUnsupportedError(err) {

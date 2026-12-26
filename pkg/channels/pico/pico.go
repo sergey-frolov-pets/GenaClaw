@@ -293,7 +293,7 @@ func NewPicoChannel(
 		}
 		// Без этой строки отказ апгрейда виден только как «request origin not
 		// allowed», и непонятно, какой origin добавить в allow_origins.
-		logger.WarnCF("pico", "WebSocket origin rejected", map[string]any{
+		logger.WarnCF("pico", "Request origin rejected", map[string]any{
 			"origin":        origin,
 			"host":          r.Host,
 			"allow_origins": strings.Join(allowOrigins, ","),
@@ -453,6 +453,12 @@ func (c *PicoChannel) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		c.handleWebSocket(w, r)
 	default:
 		if strings.HasPrefix(path, "/media/") {
+			c.setMediaCORSHeaders(w, r)
+			if r.Method == http.MethodOptions {
+				// The preflight never carries the token; it only asks for permission.
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
 			c.handleMediaDownload(w, r)
 			return
 		}
@@ -1084,6 +1090,27 @@ func picoAllowsInlineDisplay(filename, contentType string) bool {
 	}
 
 	return picoInferAttachmentType(filename, contentType) == "image"
+}
+
+// setMediaCORSHeaders lets a chat page hosted on another domain read media.
+// Browsers do not apply CORS to the WebSocket, so without these headers the
+// conversation works while every image silently fails to load. The page has to
+// pass the same allow_origins rule as the WebSocket, and the token is still
+// required for the download itself.
+func (c *PicoChannel) setMediaCORSHeaders(w http.ResponseWriter, r *http.Request) {
+	header := w.Header()
+	header.Add("Vary", "Origin")
+	origin := r.Header.Get("Origin")
+	if origin == "" || !c.upgrader.CheckOrigin(r) {
+		return
+	}
+	header.Set("Access-Control-Allow-Origin", origin)
+	header.Set("Access-Control-Expose-Headers", "Content-Disposition")
+	if r.Method == http.MethodOptions {
+		header.Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+		header.Set("Access-Control-Allow-Headers", "Authorization, Range")
+		header.Set("Access-Control-Max-Age", "600")
+	}
 }
 
 func (c *PicoChannel) handleMediaDownload(w http.ResponseWriter, r *http.Request) {

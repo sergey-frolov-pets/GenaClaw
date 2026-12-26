@@ -141,6 +141,9 @@ type turnExecution struct {
 	usedLight         bool
 	// selectorApplied — ход идёт на цепочке, выбранной селектором.
 	selectorApplied bool
+	// toolImagesRejected — the model refused images returned by tools, so the
+	// rest of the turn goes on without them.
+	toolImagesRejected bool
 
 	// LLM call per-iteration state
 	response            *providers.LLMResponse
