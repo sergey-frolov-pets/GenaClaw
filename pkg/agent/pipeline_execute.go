@@ -710,8 +710,10 @@ toolLoop:
 			}
 		}
 
+		shownMedia := al.showToolMedia(ctx, ts, toolName, toolResult)
+
 		if len(toolResult.Media) > 0 && !toolResult.ResponseHandled {
-			toolResult.ArtifactTags = buildArtifactTags(al.mediaStore, toolResult.Media)
+			toolResult.ArtifactTags = buildArtifactTags(al.mediaStore, withoutRefs(toolResult.Media, shownMedia))
 		}
 
 		if !toolResult.ResponseHandled {
@@ -730,6 +732,9 @@ toolLoop:
 				})
 		}
 		contentForLLM := toolResult.ContentForLLM()
+		if len(shownMedia) > 0 {
+			contentForLLM = strings.TrimSpace(contentForLLM + "\n" + tools.ShownMediaLLMNote)
+		}
 
 		if al.cfg.Tools.IsFilterSensitiveDataEnabled() {
 			contentForLLM = al.cfg.FilterSensitiveData(contentForLLM)

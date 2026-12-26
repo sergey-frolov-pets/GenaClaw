@@ -898,3 +898,49 @@ func TestMCPTool_Execute_WhitespaceWorkspaceDisablesArtifactPersistence(t *testi
 		t.Fatalf("expected large text to remain inline when workspace is blank, got %q", result.ForLLM)
 	}
 }
+
+func TestMCPTool_Execute_ShowsRasterPreviewOnceWhenSVGAccompaniesIt(t *testing.T) {
+	png := &mcp.ImageContent{Data: []byte("png-bytes"), MIMEType: "image/png"}
+	svg := &mcp.ImageContent{Data: []byte("<svg/>"), MIMEType: "image/svg+xml"}
+	text := &mcp.TextContent{Text: `{"format":"mermaid"}`}
+
+	tests := []struct {
+		name          string
+		content       []mcp.Content
+		wantMedia     int
+		wantUserMedia int
+		wantType      string
+	}{
+		{"png with svg copy", []mcp.Content{text, png, svg}, 2, 1, "image/png"},
+		{"svg only", []mcp.Content{text, svg}, 1, 1, "image/svg+xml"},
+		{"audio is not shown", []mcp.Content{&mcp.AudioContent{Data: []byte("a"), MIMEType: "audio/ogg"}}, 1, 0, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			store := media.NewFileMediaStore()
+			manager := &MockMCPManager{
+				callToolFunc: func(context.Context, string, string, map[string]any) (*mcp.CallToolResult, error) {
+					return &mcp.CallToolResult{Content: tt.content}, nil
+				},
+			}
+			mcpTool := NewMCPTool(manager, "code2graph", &mcp.Tool{Name: "create_diagram"})
+			mcpTool.SetMediaStore(store)
+
+			result := mcpTool.Execute(WithToolContext(context.Background(), "pico", "pico:s1"), nil)
+
+			if len(result.Media) != tt.wantMedia || len(result.UserMedia) != tt.wantUserMedia {
+				t.Fatalf("Media = %d, UserMedia = %d", len(result.Media), len(result.UserMedia))
+			}
+			if tt.wantUserMedia == 0 {
+				return
+			}
+			_, meta, err := store.ResolveWithMeta(result.UserMedia[0])
+			if err != nil {
+				t.Fatalf("ResolveWithMeta() error = %v", err)
+			}
+			if meta.ContentType != tt.wantType {
+				t.Fatalf("shown content type = %q, want %q", meta.ContentType, tt.wantType)
+			}
+		})
+	}
+}

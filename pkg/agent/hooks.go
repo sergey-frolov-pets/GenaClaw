@@ -907,6 +907,9 @@ func cloneToolResult(result *tools.ToolResult) *tools.ToolResult {
 	if len(result.Media) > 0 {
 		cloned.Media = append([]string(nil), result.Media...)
 	}
+	if len(result.UserMedia) > 0 {
+		cloned.UserMedia = append([]string(nil), result.UserMedia...)
+	}
 	if len(result.ArtifactTags) > 0 {
 		cloned.ArtifactTags = append([]string(nil), result.ArtifactTags...)
 	}

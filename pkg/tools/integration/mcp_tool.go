@@ -362,6 +362,7 @@ func (t *MCPTool) normalizeResultContent(ctx context.Context, content []mcp.Cont
 	llmParts := make([]string, 0, len(content))
 	rawTextParts := make([]string, 0, len(content))
 	mediaRefs := make([]string, 0, len(content))
+	var images []mcpImageRef
 
 	for _, c := range content {
 		switch v := c.(type) {
@@ -384,6 +385,7 @@ func (t *MCPTool) normalizeResultContent(ctx context.Context, content []mcp.Cont
 			)
 			if ref != "" {
 				mediaRefs = append(mediaRefs, ref)
+				images = append(images, mcpImageRef{ref: ref, mimeType: normalizedMIMEType(v.MIMEType)})
 			}
 			if note != "" {
 				llmParts = append(llmParts, note)
@@ -408,6 +410,7 @@ func (t *MCPTool) normalizeResultContent(ctx context.Context, content []mcp.Cont
 			ref, note, rawText := t.storeEmbeddedResource(ctx, v)
 			if ref != "" {
 				mediaRefs = append(mediaRefs, ref)
+				images = append(images, mcpImageRef{ref: ref, mimeType: normalizedMIMEType(v.Resource.MIMEType)})
 			}
 			if rawText != "" {
 				rawTextParts = append(rawTextParts, rawText)
@@ -424,14 +427,42 @@ func (t *MCPTool) normalizeResultContent(ctx context.Context, content []mcp.Cont
 	rawText := strings.Join(compactStrings(rawTextParts), "\n")
 	if artifactResult := t.persistLargeTextArtifact(rawText); artifactResult != nil {
 		artifactResult.Media = mediaRefs
+		artifactResult.UserMedia = userVisibleImages(images)
 		return artifactResult
 	}
 
 	result := &ToolResult{
-		ForLLM: forLLM,
-		Media:  mediaRefs,
+		ForLLM:    forLLM,
+		Media:     mediaRefs,
+		UserMedia: userVisibleImages(images),
 	}
 	return result
+}
+
+// mcpImageRef is a stored binary block together with its declared MIME type.
+type mcpImageRef struct {
+	ref      string
+	mimeType string
+}
+
+// userVisibleImages picks the images worth showing in the chat. Diagram servers
+// return the same picture twice, as a PNG preview and as an SVG source; showing
+// both would duplicate it, so SVG is used only when there is no raster image.
+func userVisibleImages(images []mcpImageRef) []string {
+	var raster, vector []string
+	for _, image := range images {
+		mimeType := strings.ToLower(strings.TrimSpace(image.mimeType))
+		switch {
+		case strings.HasPrefix(mimeType, "image/svg"):
+			vector = append(vector, image.ref)
+		case strings.HasPrefix(mimeType, "image/"):
+			raster = append(raster, image.ref)
+		}
+	}
+	if len(raster) > 0 {
+		return raster
+	}
+	return vector
 }
 
 func (t *MCPTool) persistLargeTextArtifact(text string) *ToolResult {
