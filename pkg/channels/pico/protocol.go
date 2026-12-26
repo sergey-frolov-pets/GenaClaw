@@ -20,6 +20,10 @@ const (
 	// TypeMessageHistory is an alias of turn.resume kept for protocol docs.
 	TypeMessageHistory = "message.history"
 
+	// TypeBudgetGet asks for the provider balances and quota blocks known to the
+	// gateway. The server replies with the same type.
+	TypeBudgetGet = "budget.get"
+
 	// TypeMessageCreate is sent from server to client.
 	TypeMessageCreate = "message.create"
 	TypeMessageUpdate = "message.update"
