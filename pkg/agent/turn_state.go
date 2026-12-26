@@ -139,14 +139,8 @@ type turnExecution struct {
 	activeModelConfig *config.ModelConfig
 	activeProvider    providers.LLMProvider
 	usedLight         bool
-	// turnWindow — переопределение контекстного окна на ход от
-	// context-selector (0 = использовать ts.agent.ContextWindow).
-	turnWindow int
-
-	// selectorApplied — ход идёт на цепочке от context-selector.
-	// selectorRetried — повтор после падения селекторной цепочки уже был.
+	// selectorApplied — ход идёт на цепочке, выбранной селектором.
 	selectorApplied bool
-	selectorRetried bool
 
 	// LLM call per-iteration state
 	response            *providers.LLMResponse
@@ -211,13 +205,9 @@ type turnState struct {
 	profile config.EffectiveTurnProfile
 	scope   turnEventScope
 
-	turnID     string
-	agentID    string
-	sessionKey string
-	// selDecision / selDecisionSet — кэш решения context-selector на ход
-	// (ленивая классификация, один вызов Decider на ход).
-	selDecision       *selectorDecision
-	selDecisionSet    bool
+	turnID            string
+	agentID           string
+	sessionKey        string
 	activeSkills      []string
 	attemptedSkills   []string
 	skillContextTrace []SkillContextSnapshot

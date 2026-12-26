@@ -2,89 +2,127 @@ package selectorctx
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
 
-// Selector — точка входа: клиент + бюджет + политика, потокобезопасно.
-type Selector struct {
-	mu        sync.Mutex
-	client    *Client
-	path      string // путь к state/selector_usage.json
-	dailyFree int    // дневной лимит бесплатных вызовов (0 = без лимита)
-	models    []string // цепочка decider-моделей из конфига
+const (
+	// DefaultMinConfidence — ниже этого порога ответ Decider не принимается.
+	// 0.3 означает вероятность победителя 65% для двух кандидатов, 53% для трёх.
+	DefaultMinConfidence = 0.3
+	// failureCooldown — пауза после отказа всей цепочки, чтобы недоступный
+	// Decider не задерживал каждый ход на таймаут.
+	failureCooldown = 30 * time.Second
+)
+
+var (
+	// ErrUncertain — все decider-модели ответили, но без уверенности.
+	ErrUncertain = errors.New("decider is not confident")
+	// ErrCoolingDown — недавно отказала вся цепочка, вызов пропущен.
+	ErrCoolingDown = errors.New("decider is cooling down after a failure")
+	// ErrQuotaExhausted — исчерпан дневной лимит вызовов.
+	ErrQuotaExhausted = errors.New("daily decider quota is exhausted")
+)
+
+// Decision — принятый выбор.
+type Decision struct {
+	Choice     string
+	Confidence float64
+	Decider    string // какая decider-модель ответила
 }
 
-// NewSelector создаёт селектор. models — цепочка decider-моделей
-// (nil = DefaultModels).
-func NewSelector(apiKey, statePath string, dailyFree int, models []string, timeoutMS int) *Selector {
-	if len(models) == 0 {
-		models = DefaultModels
+// Selector — клиент, дневной лимит и цепочка decider-моделей. Потокобезопасен.
+type Selector struct {
+	mu            sync.Mutex
+	client        *Client
+	path          string // путь к state/selector_usage.json
+	dailyFree     int    // дневной лимит вызовов (0 = без лимита)
+	models        []string
+	minConfidence float64
+	blockedUntil  time.Time
+}
+
+// Config — настройки Selector. Нулевые значения = значения по умолчанию.
+type Config struct {
+	APIKey        string
+	APIBase       string // полный адрес decisions-эндпоинта
+	StatePath     string
+	DailyFree     int
+	Models        []string
+	Timeout       time.Duration
+	MinConfidence float64
+}
+
+// NewSelector создаёт селектор.
+func NewSelector(cfg Config) *Selector {
+	if len(cfg.Models) == 0 {
+		cfg.Models = DefaultModels
 	}
-	to := 8 * time.Second
-	if timeoutMS > 0 {
-		to = time.Duration(timeoutMS) * time.Millisecond
+	if cfg.MinConfidence <= 0 {
+		cfg.MinConfidence = DefaultMinConfidence
 	}
 	return &Selector{
-		client:    &Client{APIKey: apiKey, Timeout: to},
-		path:      statePath,
-		dailyFree: dailyFree,
-		models:    models,
+		client:        &Client{APIKey: cfg.APIKey, BaseURL: cfg.APIBase, Timeout: cfg.Timeout},
+		path:          cfg.StatePath,
+		dailyFree:     cfg.DailyFree,
+		models:        cfg.Models,
+		minConfidence: cfg.MinConfidence,
 	}
 }
 
-// DecideForQuestion — главный метод: классифицирует вопрос и возвращает
-// решение (модель, reasoning, окно). Никогда не возвращает ошибку:
-// любая проблема → nil (fail-open, вызывающий ведёт ход как раньше).
-func (s *Selector) DecideForQuestion(ctx context.Context, question string) *Decision {
-	if s == nil || question == "" {
-		return nil
+// Choose спрашивает decider-модели по порядку до первого уверенного ответа.
+// Ошибка или неуверенность одной → следующая; каждая вызывается один раз.
+func (s *Selector) Choose(ctx context.Context, in Input, options []Option) (*Decision, error) {
+	if s.coolingDown() {
+		return nil, ErrCoolingDown
 	}
-	if s.quotaExhausted() {
-		// Квота исчерпана: ход ведётся как complex → платная модель,
-		// полное окно, reasoning. Уведомление шлёт вызывающий по NotifyQuota.
-		pol := defaultPolicy()
-		pol.QuotaExhausted = true
-		d := pol.Decide(0, 0, SpecFact, 0)
-		return &d
-	}
-
-	res, _ := s.client.SelectChain(ctx, s.models, Question{Text: question})
-	if res == nil {
-		return nil // fail-open
-	}
-	s.recordUsage(res)
-
-	spec := detectSpec(question)
-	pol := defaultPolicy()
-	d := pol.Decide(res.ContextScore, res.Confidence, spec, res.ReasoningNoul)
-	if d.RetryWithBackup {
-		// flash не уверена на сложном — переспрос второй моделью цепочки
-		var rest []string
-		if len(s.models) > 1 {
-			rest = s.models[1:2]
-		} else {
-			rest = DefaultModels[1:2]
+	var failures error
+	answered := false
+	for _, model := range s.models {
+		if s.quotaExhausted() {
+			return nil, ErrQuotaExhausted
 		}
-		if res2, _ := s.client.SelectChain(ctx, rest, Question{Text: question}); res2 != nil {
-			s.recordUsage(res2)
-			d = pol.Decide(res2.ContextScore, res2.Confidence, spec, res2.ReasoningNoul)
+		res, err := s.client.Choose(ctx, model, in, options)
+		if ctx.Err() != nil {
+			return nil, ctx.Err() // ход отменён, Decider ни при чём
+		}
+		if err != nil {
+			failures = errors.Join(failures, fmt.Errorf("%s: %w", model, err))
+			continue
+		}
+		answered = true
+		s.recordUsage(res)
+		if res.Confidence >= s.minConfidence {
+			return &Decision{Choice: res.Choice, Confidence: res.Confidence, Decider: model}, nil
 		}
 	}
-	return &d
+	if answered {
+		return nil, ErrUncertain
+	}
+	s.mu.Lock()
+	s.blockedUntil = time.Now().Add(failureCooldown)
+	s.mu.Unlock()
+	return nil, failures
+}
+
+// CheckModels — пробный вызов каждой decider-модели цепочки.
+func (s *Selector) CheckModels(ctx context.Context) (string, error) {
+	return s.client.CheckModels(ctx, s.models)
+}
+
+func (s *Selector) coolingDown() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return time.Now().Before(s.blockedUntil)
 }
 
 func (s *Selector) quotaExhausted() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.dailyFree <= 0 {
-		return false
-	}
-	b, err := loadBudget(s.path)
-	if err != nil {
-		return false // не смогли прочитать — считаем лимит не исчерпан
-	}
-	return b.Calls >= s.dailyFree
+	exhausted, err := isQuotaExhausted(s.path, s.dailyFree)
+	return err == nil && exhausted // счётчик не читается — не блокируем
 }
 
 // recordUsage списывает вызов и токены после успешного ответа.
@@ -97,25 +135,4 @@ func (s *Selector) recordUsage(res *Result) {
 	}
 	b.Record(res.InputTokens, res.OutputTokens)
 	_ = b.SaveTo(s.path)
-}
-
-// QuotaExceededNow — исчерпан ли лимит прямо сейчас (для уведомления).
-func (s *Selector) QuotaExceededNow() bool {
-	return s.quotaExhausted()
-}
-
-// Client — доступ к HTTP-клиенту (для /selector check).
-func (s *Selector) Client() *Client {
-	if s == nil {
-		return nil
-	}
-	return s.client
-}
-
-// Models — цепочка decider-моделей из конфига.
-func (s *Selector) Models() []string {
-	if s == nil {
-		return nil
-	}
-	return s.models
 }

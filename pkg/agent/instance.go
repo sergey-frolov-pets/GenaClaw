@@ -68,6 +68,10 @@ type AgentInstance struct {
 	// instances. Config-index keys preserve duplicate model_list entries while
 	// provider/model keys remain available for callers without a config identity.
 	CandidateProviders map[string]providers.LLMProvider
+
+	// SelectorOptions — модели, из которых Decider выбирает на каждый ход.
+	// Порядок: от самой дешёвой к самой сильной.
+	SelectorOptions []selectorOption
 }
 
 var fallbackAgentModelMu sync.RWMutex
@@ -346,6 +350,11 @@ func NewAgentInstance(
 		}
 	}
 
+	selectorOptions := resolveSelectorOptions(cfg)
+	for _, option := range selectorOptions {
+		populateCandidateProvidersFromCandidates(cfg, workspace, option.candidates, candidateProviders)
+	}
+
 	stampedSessions := wrapWithTurnStamp(sessions)
 	stamps := newTurnStampStore(sessions)
 
@@ -381,6 +390,7 @@ func NewAgentInstance(
 		LightCandidates:           lightCandidates,
 		LightProvider:             lightProvider,
 		CandidateProviders:        candidateProviders,
+		SelectorOptions:           selectorOptions,
 	}
 }
 

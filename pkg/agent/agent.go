@@ -54,6 +54,7 @@ type AgentLoop struct {
 	contextManager ContextManager
 	fallback       *providers.FallbackChain
 	usageMeter     *usage.Meter
+	selector       selectorHolder
 	channelManager interfaces.ChannelManager
 	mediaStore     media.MediaStore
 	transcriber    asr.Transcriber
@@ -479,6 +480,7 @@ func (al *AgentLoop) ReloadProviderAndConfig(
 		if agent, ok := registry.GetAgent(agentID); ok {
 			newRL.RegisterCandidates(agent.Candidates)
 			newRL.RegisterCandidates(agent.LightCandidates)
+			newRL.RegisterCandidates(agent.selectorCandidates())
 		}
 	}
 	al.fallback = providers.NewFallbackChain(

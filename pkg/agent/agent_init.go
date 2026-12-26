@@ -42,6 +42,7 @@ func NewAgentLoop(
 		if agent, ok := registry.GetAgent(agentID); ok {
 			rl.RegisterCandidates(agent.Candidates)
 			rl.RegisterCandidates(agent.LightCandidates)
+			rl.RegisterCandidates(agent.selectorCandidates())
 		}
 	}
 	quotaStore := providers.NewQuotaStore(modelQuotaStorePath(cfg.Agents.Defaults.Workspace))

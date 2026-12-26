@@ -243,6 +243,54 @@ Important behavior:
 - PicoClaw resolves the light model at startup; if it is invalid, routing is disabled
 - one turn stays on one model tier, even if it later calls tools
 
+## Choosing A Model With Decider
+
+`agents.defaults.selector` asks a Perplexity Decider model which of your models
+should answer each turn. When it makes a choice, it overrides `routing`.
+
+```json
+{
+  "agents": {
+    "defaults": {
+      "selector": {
+        "enabled": true,
+        "api_key_env": "PERPLEXITY_API_KEY",
+        "candidates": [
+          {
+            "model": "deepseek-flash",
+            "use_for": "Facts, greetings, translation, short texts, simple commands",
+            "fallbacks": ["ds-pro"]
+          },
+          {
+            "model": "ds-pro",
+            "use_for": "Programming, debugging, math, planning, long analysis",
+            "fallbacks": ["kimi-k2.7-code"]
+          }
+        ]
+      }
+    }
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `candidates` | Models to choose from, ordered from cheapest to most capable; at least two must exist in `model_list`. A missing `model` is replaced by its first available fallback |
+| `min_confidence` | Confidence cutoff in `[0, 1]`, default `0.3` |
+| `models` | Decider models, asked in order until one is confident |
+| `timeout_ms` | Timeout of one Decider call, default `3000` |
+| `daily_free_calls` | Daily limit of Decider calls, `0` = unlimited; once reached, turns use the last candidate |
+| `api_key_env` | Environment variable with the key; by default `PERPLEXITY_API_KEY`, then `OPENROUTER_API_KEY` |
+| `api_base` | Full URL of a compatible decisions endpoint, default is Perplexity |
+
+Important behavior:
+
+- the turn uses the agent's own model when Decider fails or is not confident, and when the chosen model fails
+- a message of up to 20 characters within 30 minutes keeps the previous choice, without a Decider call
+- turns with attachments skip Decider
+- Decider receives the current message (long ones are shortened), message and tool call counts, and the previous choice, but no text of earlier messages
+- to vary reasoning, list one model twice in `model_list` with different `thinking_level` values and use both as candidates
+
 ## What Affects The Complexity Score
 
 The current model router looks at structural signals such as:

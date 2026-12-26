@@ -405,22 +405,39 @@ type RoutingConfig struct {
 	Threshold  float64 `json:"threshold"`   // complexity score in [0,1]; score >= threshold → primary model
 }
 
-// SelectorConfig — настройки context-selector (Decider API).
+// SelectorConfig — выбор модели на каждый ход через Perplexity Decider.
 type SelectorConfig struct {
-	// Enabled — глобальный.master-switch; на сессию переключается /selector.
+	// Enabled — общий выключатель, в чате его меняет /selector on|off.
 	Enabled bool `json:"enabled"`
-	// Models — приоритетная цепочка бесплатных decider-моделей.
+	// Candidates — модели, из которых выбирает Decider, от самой дешёвой
+	// к самой сильной. Нужно хотя бы две. Пусто = встроенный список.
+	Candidates []SelectorCandidate `json:"candidates,omitempty"`
+	// MinConfidence — порог уверенности Decider от 0 до 1 (по умолчанию 0.3).
+	// Ниже порога спрашивается следующая decider-модель, затем ход идёт
+	// на модели агента.
+	MinConfidence float64 `json:"min_confidence,omitempty"`
+	// Models — цепочка decider-моделей.
 	Models []string `json:"models,omitempty"`
-	// TimeoutMS — таймаут одного decider-вызова.
+	// TimeoutMS — таймаут одного вызова Decider (по умолчанию 3000).
 	TimeoutMS int `json:"timeout_ms,omitempty"`
-	// DailyFreeCalls — дневной лимит бесплатных decider-вызовов
-	// (квота OpenRouter ~1000/сутки; дефолт 900 оставляет запас).
-	// При исчерпании: ход ведётся как complex → платная модель,
-	// раз в сутки уведомление в Telegram.
+	// DailyFreeCalls — дневной лимит вызовов Decider (0 = без лимита).
+	// Когда он исчерпан, ходы идут на последнем, самом сильном кандидате.
 	DailyFreeCalls int `json:"daily_free_calls,omitempty"`
-	// APIKeyEnv — имя переменной окружения с ключом OpenRouter
-	// (по умолчанию OPENROUTER_API_KEY).
+	// APIKeyEnv — переменная окружения с ключом Perplexity. Пусто =
+	// PERPLEXITY_API_KEY, затем OPENROUTER_API_KEY.
 	APIKeyEnv string `json:"api_key_env,omitempty"`
+	// APIBase — полный адрес decisions-эндпоинта, если нужен не Perplexity.
+	APIBase string `json:"api_base,omitempty"`
+}
+
+// SelectorCandidate — модель, которую может выбрать Decider.
+type SelectorCandidate struct {
+	// Model — model_name из model_list.
+	Model string `json:"model"`
+	// UseFor — для каких задач нужна модель. По этому описанию Decider выбирает.
+	UseFor string `json:"use_for"`
+	// Fallbacks — запасные model_name, если модель не ответила.
+	Fallbacks []string `json:"fallbacks,omitempty"`
 }
 
 // SubTurnConfig configures the SubTurn execution system.
@@ -471,9 +488,7 @@ type AgentDefaults struct {
 	MemoryDailyDays      int                `json:"memory_daily_days,omitempty" env:"PICOCLAW_AGENTS_DEFAULTS_MEMORY_DAILY_DAYS"`
 	MaxMediaSize         int                `json:"max_media_size,omitempty"         env:"PICOCLAW_AGENTS_DEFAULTS_MAX_MEDIA_SIZE"`
 	Routing              *RoutingConfig     `json:"routing,omitempty"`
-	// SelectorConfig — per-turn классификация вопроса через OpenRouter
-	// Decider (бесплатно): категория + специфика → основная модель,
-	// reasoning и размер контекстного окна. Ветка sess/20261209-selector-ctx.
+	// Selector — выбор модели на каждый ход через Perplexity Decider.
 	Selector *SelectorConfig `json:"selector,omitempty"`
 	SteeringMode         string             `json:"steering_mode,omitempty"          env:"PICOCLAW_AGENTS_DEFAULTS_STEERING_MODE"`      // "one-at-a-time" (default) or "all"
 	MaxParallelTurns     int                `json:"max_parallel_turns,omitempty"     env:"PICOCLAW_AGENTS_DEFAULTS_MAX_PARALLEL_TURNS"` // Max concurrent turns (0 or 1 = sequential)
