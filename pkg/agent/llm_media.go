@@ -34,6 +34,50 @@ func stripMessageMedia(messages []providers.Message) []providers.Message {
 	return stripped
 }
 
+// withoutToolImages replaces the synthetic "loaded image" messages built from
+// tool results with a text note. Images sent by the user stay in place, and so
+// do the ones from load_image: looking at them is the whole point of that call,
+// so the turn has to fail with a clear hint about image_model.
+func withoutToolImages(messages []providers.Message) ([]providers.Message, bool) {
+	removed := false
+	result := messages
+	toolNames := make(map[string]string)
+	loadedImage := false
+	for i, msg := range messages {
+		for _, call := range msg.ToolCalls {
+			name := call.Name
+			if name == "" && call.Function != nil {
+				name = call.Function.Name
+			}
+			toolNames[call.ID] = name
+		}
+		switch msg.Role {
+		case "assistant":
+			loadedImage = false
+		case "tool":
+			loadedImage = loadedImage || toolNames[msg.ToolCallID] == "load_image"
+		}
+		if loadedImage || msg.Role != "user" || msg.Content != toolImageFollowUpContent || len(msg.Media) == 0 {
+			continue
+		}
+		if !removed {
+			result = append([]providers.Message(nil), messages...)
+			removed = true
+		}
+		result[i].Media = nil
+		result[i].Content = toolImageOmittedContent
+	}
+	return result, removed
+}
+
+var badRequestStatusRegex = regexp.MustCompile(`(?i)status:?\s*(400|404|415|422)\b`)
+
+// isBadRequestError reports that the provider refused the request itself.
+// Text-only models word the refusal of an image in many ways.
+func isBadRequestError(err error) bool {
+	return err != nil && badRequestStatusRegex.MatchString(err.Error())
+}
+
 func isVisionUnsupportedError(err error) bool {
 	if err == nil {
 		return false
