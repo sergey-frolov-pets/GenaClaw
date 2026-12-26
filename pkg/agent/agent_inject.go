@@ -60,6 +60,12 @@ func (al *AgentLoop) SetReloadFunc(fn func() error) {
 	al.reloadFunc = fn
 }
 
+// SetConfigPath sets the config file that chat commands such as /selector
+// on|off save their changes to.
+func (al *AgentLoop) SetConfigPath(path string) {
+	al.configPath = path
+}
+
 func (al *AgentLoop) RecordLastChannel(channel string) error {
 	if al.state == nil {
 		return nil
